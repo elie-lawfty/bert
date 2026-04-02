@@ -1,4 +1,8 @@
-# Virtual TPM — Scope Extension 1
+# Virtual TPM v1.1 — High Level Spec
+
+> **Target version:** v1.1
+> **Baseline:** v1 (tag `v1`, commit `ba2a7bd`)
+> **Status:** Spec complete, implementation pending
 
 ## Overview
 
