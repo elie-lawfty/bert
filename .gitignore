@@ -1,0 +1,26 @@
+# Secrets and credentials
+.env
+credentials.json
+old_credentials.json
+token.json
+google_credentials/
+
+# Runtime / generated
+vtpm.log
+brief_morning.json
+brief_evening.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# OS / editor
+*.Zone.Identifier
+.DS_Store
+
+# Debug / scratch
+___debug/
+.claude/

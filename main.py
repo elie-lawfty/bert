@@ -1,0 +1,330 @@
+"""
+main.py — Flask application entry point for Virtual TPM.
+
+Serves the single-page dashboard and all API routes.
+Starts the background scheduler on startup.
+
+Routes:
+  GET  /                        Serve dashboard.html
+  GET  /api/morning             Return cached morning brief (generate if stale)
+  GET  /api/evening             Return cached evening brief (generate if stale)
+  GET  /api/refresh-morning     Force regenerate morning brief
+  GET  /api/refresh-evening     Force regenerate evening brief
+  POST /api/process             Brain dump: { content, input_type, extra_context, history }
+  GET  /api/items               All open items from Notion
+  GET  /api/conversations       All pending conversations from Notion
+  GET  /api/decisions           All uncommunicated decisions from Notion
+  PATCH /api/item/<id>          Update item status/priority
+  PATCH /api/conversation/<id>  Update conversation status/outcome
+  PATCH /api/decision/<id>      Mark decision as communicated
+  GET  /api/calendar/today      Today's calendar events
+  GET  /api/status              Health check: integration status for all sources
+"""
+
+import logging
+import os
+from datetime import date, timedelta
+
+from dotenv import load_dotenv
+from flask import Flask, jsonify, render_template, request
+
+load_dotenv()
+
+import notion_client
+import calendar_client
+import basecamp_client
+import orchestrator
+import scheduler
+
+_log_format = "%(asctime)s %(levelname)s %(name)s — %(message)s"
+_file_handler = logging.FileHandler("vtpm.log")
+_file_handler.setFormatter(logging.Formatter(_log_format))
+_console_handler = logging.StreamHandler()
+_console_handler.setFormatter(logging.Formatter(_log_format))
+
+logging.basicConfig(level=logging.INFO, handlers=[_console_handler, _file_handler])
+logger = logging.getLogger(__name__)
+
+app = Flask(__name__)
+app.secret_key = os.getenv("FLASK_SECRET_KEY", "dev-secret-change-me")
+
+
+# ---------------------------------------------------------------------------
+# Dashboard
+# ---------------------------------------------------------------------------
+
+@app.route("/")
+def index():
+    """Serve the single-page dashboard."""
+    return render_template("dashboard.html")
+
+
+# ---------------------------------------------------------------------------
+# Brief endpoints
+# ---------------------------------------------------------------------------
+
+def _brief_response(brief, ts):
+    """Wrap a brief dict with its generation timestamp for the frontend."""
+    result = dict(brief)
+    result["_generated_at"] = ts.isoformat() if ts else None
+    return jsonify(result)
+
+
+@app.route("/api/morning")
+def api_morning():
+    """Return the cached morning brief, or {status: no_cache} if none exists today."""
+    try:
+        brief = orchestrator.get_morning_brief(force=False)
+        if brief is None:
+            return jsonify({"status": "no_cache"})
+        return _brief_response(brief, orchestrator._morning_brief_timestamp)
+    except Exception as exc:
+        logger.error("/api/morning failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/evening")
+def api_evening():
+    """Return the cached evening brief, or {status: no_cache} if none exists today."""
+    try:
+        brief = orchestrator.get_evening_brief(force=False)
+        if brief is None:
+            return jsonify({"status": "no_cache"})
+        return _brief_response(brief, orchestrator._evening_brief_timestamp)
+    except Exception as exc:
+        logger.error("/api/evening failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/refresh-morning")
+def api_refresh_morning():
+    """Force-regenerate the morning brief and return it."""
+    try:
+        brief = orchestrator.get_morning_brief(force=True)
+        return _brief_response(brief, orchestrator._morning_brief_timestamp)
+    except Exception as exc:
+        logger.error("/api/refresh-morning failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/refresh-evening")
+def api_refresh_evening():
+    """Force-regenerate the evening brief and return it."""
+    try:
+        brief = orchestrator.get_evening_brief(force=True)
+        return _brief_response(brief, orchestrator._evening_brief_timestamp)
+    except Exception as exc:
+        logger.error("/api/refresh-evening failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+# ---------------------------------------------------------------------------
+# Brain dump
+# ---------------------------------------------------------------------------
+
+@app.route("/api/process", methods=["POST"])
+def api_process():
+    """
+    Process a brain dump submission.
+
+    Expected JSON body:
+      {
+        "content":       str,   # raw pasted content
+        "input_type":    str,   # e.g. "Meeting transcript"
+        "extra_context": str,   # optional additional context
+        "history":       list   # list of {role, content} dicts
+      }
+
+    Returns:
+      {
+        "type":        "items" | "question",
+        "message":     str,
+        "items_filed": list
+      }
+    """
+    body = request.get_json(force=True, silent=True) or {}
+    content = body.get("content", "")
+    input_type = body.get("input_type", "Other")
+    extra_context = body.get("extra_context", "")
+    history = body.get("history", [])
+
+    if not content.strip():
+        return jsonify({"error": "content is required"}), 400
+
+    try:
+        result = orchestrator.process_input(content, input_type, extra_context, history)
+        return jsonify(result)
+    except Exception as exc:
+        logger.error("/api/process failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+# ---------------------------------------------------------------------------
+# Notion data read endpoints
+# ---------------------------------------------------------------------------
+
+@app.route("/api/items")
+def api_items():
+    """Return all open items from Notion."""
+    try:
+        items = notion_client.get_open_items()
+        return jsonify(items)
+    except Exception as exc:
+        logger.error("/api/items failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/conversations")
+def api_conversations():
+    """Return all pending conversations from Notion."""
+    try:
+        convs = notion_client.get_pending_conversations()
+        return jsonify(convs)
+    except Exception as exc:
+        logger.error("/api/conversations failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/decisions")
+def api_decisions():
+    """Return all uncommunicated decisions from Notion."""
+    try:
+        decisions = notion_client.get_uncommunicated_decisions()
+        return jsonify(decisions)
+    except Exception as exc:
+        logger.error("/api/decisions failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+# ---------------------------------------------------------------------------
+# Notion data update endpoints
+# ---------------------------------------------------------------------------
+
+@app.route("/api/item/<item_id>", methods=["PATCH"])
+def api_update_item(item_id: str):
+    """
+    Update an item's status or priority inline.
+
+    Expected JSON body: { "status": str }
+    """
+    body = request.get_json(force=True, silent=True) or {}
+    status = body.get("status")
+
+    if not status:
+        return jsonify({"error": "status is required"}), 400
+
+    try:
+        notion_client.update_item_status(item_id, status)
+        return jsonify({"ok": True})
+    except Exception as exc:
+        logger.error("/api/item/%s PATCH failed: %s", item_id, exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/conversation/<conv_id>", methods=["PATCH"])
+def api_update_conversation(conv_id: str):
+    """
+    Update a conversation's status or outcome.
+
+    Expected JSON body: { "status": str, "outcome": str (optional) }
+    Special action "nudge": sets Status = Nudge sent and bumps nudge_date +3 days.
+    """
+    body = request.get_json(force=True, silent=True) or {}
+    action = body.get("action")
+    status = body.get("status")
+    outcome = body.get("outcome")
+
+    try:
+        if action == "nudge":
+            new_nudge = (date.today() + timedelta(days=3)).isoformat()
+            notion_client.update_conversation_status(conv_id, "Nudge sent")
+            notion_client.update_conversation_nudge_date(conv_id, new_nudge)
+        elif status:
+            notion_client.update_conversation_status(conv_id, status, outcome)
+        else:
+            return jsonify({"error": "status or action is required"}), 400
+        return jsonify({"ok": True})
+    except Exception as exc:
+        logger.error("/api/conversation/%s PATCH failed: %s", conv_id, exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/decision/<decision_id>", methods=["PATCH"])
+def api_update_decision(decision_id: str):
+    """Mark a decision as communicated."""
+    try:
+        notion_client.mark_decision_communicated(decision_id)
+        return jsonify({"ok": True})
+    except Exception as exc:
+        logger.error("/api/decision/%s PATCH failed: %s", decision_id, exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+# ---------------------------------------------------------------------------
+# Calendar
+# ---------------------------------------------------------------------------
+
+@app.route("/api/calendar/today")
+def api_calendar_today():
+    """Return today's calendar events."""
+    try:
+        events = calendar_client.get_todays_events()
+        return jsonify(events)
+    except Exception as exc:
+        logger.error("/api/calendar/today failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+# ---------------------------------------------------------------------------
+# Health check
+# ---------------------------------------------------------------------------
+
+@app.route("/api/status")
+def api_status():
+    """
+    Return integration status for all data sources.
+
+    Each source is marked "ok" or "error" with a brief message.
+    Does not fail the endpoint — always returns 200 with per-source status.
+    """
+    status = {}
+
+    # Notion
+    try:
+        notion_client.get_context_page()
+        status["notion"] = {"ok": True}
+    except Exception as exc:
+        status["notion"] = {"ok": False, "error": str(exc)}
+
+    # Google Calendar
+    try:
+        calendar_client.get_todays_events()
+        status["calendar"] = {"ok": True}
+    except Exception as exc:
+        status["calendar"] = {"ok": False, "error": str(exc)}
+
+    # Basecamp
+    try:
+        basecamp_client.get_my_todos()
+        status["basecamp"] = {"ok": True}
+    except Exception as exc:
+        status["basecamp"] = {"ok": False, "error": str(exc)}
+
+    # Anthropic API key present
+    if os.getenv("ANTHROPIC_API_KEY"):
+        status["anthropic"] = {"ok": True}
+    else:
+        status["anthropic"] = {"ok": False, "error": "ANTHROPIC_API_KEY not set"}
+
+    return jsonify(status)
+
+
+# ---------------------------------------------------------------------------
+# Startup
+# ---------------------------------------------------------------------------
+
+if __name__ == "__main__":
+    scheduler.start_scheduler()
+    port = int(os.getenv("FLASK_PORT", "5000"))
+    logger.info("Virtual TPM starting on port %d", port)
+    app.run(host="0.0.0.0", port=port, debug=False)

@@ -1,0 +1,653 @@
+/**
+ * app.js — Virtual TPM dashboard frontend logic.
+ *
+ * Handles:
+ *   - Tab switching (Morning / Brain Dump / Evening)
+ *   - Morning brief rendering
+ *   - Brain Dump chat interface with session history
+ *   - Evening brief rendering
+ *   - Inline status updates (items, conversations, decisions)
+ *   - Integration status display
+ */
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+
+const state = {
+  activeTab: null,
+  inputType: "Meeting transcript",
+  chatHistory: [],   // [{ role: "user"|"assistant", content: str }]
+  morningBrief: null,
+  eveningBrief: null,
+};
+
+// ---------------------------------------------------------------------------
+// Utilities
+// ---------------------------------------------------------------------------
+
+function fmt(isoStr) {
+  if (!isoStr) return "—";
+  const d = new Date(isoStr);
+  if (isNaN(d)) return isoStr;
+  return d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function fmtDate(isoStr) {
+  if (!isoStr) return "—";
+  const d = new Date(isoStr + "T00:00:00");
+  if (isNaN(d)) return isoStr;
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+function fmtTime(isoStr) {
+  if (!isoStr) return "";
+  const d = new Date(isoStr);
+  if (isNaN(d)) return isoStr;
+  return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+}
+
+function escapeHtml(str) {
+  const div = document.createElement("div");
+  div.textContent = str || "";
+  return div.innerHTML;
+}
+
+function priorityBadge(p) {
+  if (!p) return "";
+  const cls = `badge-${p.toLowerCase()}`;
+  return `<span class="badge ${cls}">${escapeHtml(p)}</span>`;
+}
+
+function showLoading(container) {
+  container.innerHTML = `<div class="loading-spinner"><div class="spinner-icon"></div> Loading…</div>`;
+}
+
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Tab management
+// ---------------------------------------------------------------------------
+
+function activateTab(tabName) {
+  state.activeTab = tabName;
+
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.tab === tabName);
+  });
+
+  document.querySelectorAll(".tab-panel, #brain-dump-panel").forEach(panel => {
+    panel.classList.toggle("active", panel.id === `${tabName}-panel`);
+  });
+
+  if (tabName === "morning") loadMorningBrief(false);
+  if (tabName === "evening") loadEveningBrief(false);
+  if (tabName === "brain-dump") loadWaitingItems();
+}
+
+function autoSelectTab() {
+  return "brain-dump";
+}
+
+// ---------------------------------------------------------------------------
+// Morning brief
+// ---------------------------------------------------------------------------
+
+async function loadMorningBrief(force = false) {
+  const panel = document.getElementById("morning-panel");
+  if (!force && state.morningBrief) {
+    renderMorningBrief(state.morningBrief);
+    return;
+  }
+  showLoading(panel);
+  try {
+    const brief = await api(force ? "/api/refresh-morning" : "/api/morning");
+    if (brief.status === "no_cache") {
+      renderBriefEmpty(panel, "morning");
+      return;
+    }
+    state.morningBrief = brief;
+    renderMorningBrief(brief);
+  } catch (err) {
+    panel.innerHTML = `<div class="empty-state">Failed to load morning brief: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function renderBriefEmpty(panel, type) {
+  const label = type === "morning" ? "morning brief" : "evening brief";
+  const refreshUrl = type === "morning" ? "/api/refresh-morning" : "/api/refresh-evening";
+  panel.innerHTML = `
+    <div class="empty-state brief-empty">
+      <p>No ${label} for today yet.</p>
+      <button class="btn btn-primary" onclick="generateBrief('${type}')">Generate ${label}</button>
+    </div>
+  `;
+}
+
+async function generateBrief(type) {
+  const panel = document.getElementById(`${type}-panel`);
+  showLoading(panel);
+  try {
+    const brief = await api(`/api/refresh-${type}`);
+    if (type === "morning") {
+      state.morningBrief = brief;
+      renderMorningBrief(brief);
+    } else {
+      state.eveningBrief = brief;
+      renderEveningBrief(brief);
+    }
+  } catch (err) {
+    panel.innerHTML = `<div class="empty-state">Failed to generate brief: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function renderMorningBrief(brief) {
+  const panel = document.getElementById("morning-panel");
+  if (brief.error) {
+    panel.innerHTML = `<div class="empty-state">Error: ${escapeHtml(brief.error)}</div>`;
+    return;
+  }
+
+  const now = new Date();
+  const focusHours = parseFloat((brief.focus_time_summary || "").match(/[\d.]+/)?.[0] || 0);
+  const limitedFocus = focusHours < 2;
+
+  const generatedAt = brief._generated_at ? fmt(brief._generated_at) : "just now";
+  let html = `
+    <div class="brief-header">
+      <span class="brief-date">${now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</span>
+      <span class="focus-time">⏱ ${escapeHtml(brief.focus_time_summary || "—")}</span>
+      <div class="brief-meta">
+        <span>Generated ${escapeHtml(generatedAt)}</span>
+        <button class="btn btn-ghost btn-sm" onclick="generateBrief('morning')">Refresh</button>
+      </div>
+    </div>
+  `;
+
+  if (limitedFocus) {
+    html += `<div class="warning-banner">⚠ Limited focus time today — consider deferring P2 items</div>`;
+  }
+
+  if (brief.calendar_note) {
+    html += `
+      <div class="section">
+        <div class="card" style="border-left:3px solid var(--accent)">
+          <div class="card-title">📋 Meeting notes available</div>
+          <div class="card-notes">${escapeHtml(brief.calendar_note)}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  // Today's priorities
+  if (brief.priorities?.length) {
+    html += `
+      <div class="section">
+        <div class="section-header">
+          <span class="section-title">Today's priorities</span>
+          <span class="section-count">${brief.priorities.length}</span>
+        </div>
+    `;
+    for (const item of brief.priorities) {
+      html += `
+        <div class="card" id="item-card-${item.notion_id}">
+          <div class="card-title">${escapeHtml(item.title)}</div>
+          <div class="card-meta">
+            <span>${escapeHtml(item.owner || "")}</span>
+            ${item.due ? `<span>Due ${fmtDate(item.due)}</span>` : ""}
+          </div>
+          <div class="card-notes">${escapeHtml(item.reason)}</div>
+          <div class="card-actions">
+            <select class="status-select" onchange="updateItemStatus('${item.notion_id}', this.value)">
+              <option>Open</option>
+              <option>In Progress</option>
+              <option>Done</option>
+              <option>Deferred</option>
+              <option>Waiting</option>
+            </select>
+          </div>
+        </div>
+      `;
+    }
+    html += `</div>`;
+  }
+
+  // Flags
+  if (brief.flags?.length) {
+    html += `
+      <div class="section">
+        <div class="section-header">
+          <span class="section-title">Flags requiring attention</span>
+          <span class="section-count">${brief.flags.length}</span>
+        </div>
+    `;
+    for (const flag of brief.flags) {
+      html += `
+        <div class="card flag-card ${escapeHtml(flag.type || "")}">
+          <div class="card-title">${escapeHtml(flag.title)}</div>
+          <div class="card-notes">${escapeHtml(flag.detail)}</div>
+          ${flag.blocks ? `<div class="card-meta" style="margin-top:6px">Blocking: ${escapeHtml(flag.blocks)}</div>` : ""}
+        </div>
+      `;
+    }
+    html += `</div>`;
+  }
+
+  // Uncommunicated decisions
+  if (brief.uncommunicated_decisions?.length) {
+    html += `
+      <div class="section">
+        <div class="section-header">
+          <span class="section-title">Uncommunicated decisions</span>
+          <span class="section-count">${brief.uncommunicated_decisions.length}</span>
+        </div>
+    `;
+    for (const d of brief.uncommunicated_decisions) {
+      html += `
+        <div class="card" id="decision-card-${d.notion_id}">
+          <div class="card-title">${escapeHtml(d.title)}</div>
+          <div class="card-meta">
+            <span>Made ${fmtDate(d.date_made)}</span>
+            <span>→ ${escapeHtml((d.communicate_to || []).join(", "))}</span>
+          </div>
+          <div class="card-actions">
+            <button class="btn btn-ghost btn-sm" onclick="markDecisionCommunicated('${d.notion_id}')">Mark communicated</button>
+          </div>
+        </div>
+      `;
+    }
+    html += `</div>`;
+  }
+
+  panel.innerHTML = html;
+}
+
+// ---------------------------------------------------------------------------
+// Evening brief
+// ---------------------------------------------------------------------------
+
+async function loadEveningBrief(force = false) {
+  const panel = document.getElementById("evening-panel");
+  if (!force && state.eveningBrief) {
+    renderEveningBrief(state.eveningBrief);
+    return;
+  }
+  showLoading(panel);
+  try {
+    const brief = await api(force ? "/api/refresh-evening" : "/api/evening");
+    if (brief.status === "no_cache") {
+      renderBriefEmpty(panel, "evening");
+      return;
+    }
+    state.eveningBrief = brief;
+    renderEveningBrief(brief);
+  } catch (err) {
+    panel.innerHTML = `<div class="empty-state">Failed to load evening brief: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function renderEveningBrief(brief) {
+  const panel = document.getElementById("evening-panel");
+  if (brief.error) {
+    panel.innerHTML = `<div class="empty-state">Error: ${escapeHtml(brief.error)}</div>`;
+    return;
+  }
+
+  const generatedAt = brief._generated_at ? fmt(brief._generated_at) : "just now";
+  let html = `
+    <div class="brief-header">
+      <span class="brief-date">End of day wrap-up</span>
+      <div class="brief-meta">
+        <span>Generated ${escapeHtml(generatedAt)}</span>
+        <button class="btn btn-ghost btn-sm" onclick="generateBrief('evening')">Refresh</button>
+      </div>
+    </div>
+  `;
+
+  // What moved today
+  if (brief.moved_today?.length) {
+    html += `
+      <div class="section">
+        <div class="section-header">
+          <span class="section-title">What moved today</span>
+          <span class="section-count">${brief.moved_today.length}</span>
+        </div>
+    `;
+    for (const m of brief.moved_today) {
+      html += `
+        <div class="card">
+          <div class="card-title">${escapeHtml(m.title)}</div>
+          <div class="card-meta">
+            <span class="badge badge-neutral">${escapeHtml(m.from_status)}</span>
+            → <span class="badge badge-neutral">${escapeHtml(m.to_status)}</span>
+          </div>
+        </div>
+      `;
+    }
+    html += `</div>`;
+  }
+
+  // Stalled P1s
+  if (brief.stalled_p1s?.length) {
+    html += `
+      <div class="section">
+        <div class="section-header">
+          <span class="section-title">Stalled P1s</span>
+          <span class="section-count">${brief.stalled_p1s.length}</span>
+        </div>
+    `;
+    for (const s of brief.stalled_p1s) {
+      html += `
+        <div class="card flag-card">
+          <div class="card-title">${escapeHtml(s.title)}</div>
+          <div class="card-meta"><span>${s.days_open} day${s.days_open !== 1 ? "s" : ""} open</span></div>
+          <div class="card-notes">${escapeHtml(s.concern)}</div>
+        </div>
+      `;
+    }
+    html += `</div>`;
+  }
+
+  // Nudges needed
+  if (brief.nudges_needed?.length) {
+    html += `
+      <div class="section">
+        <div class="section-header">
+          <span class="section-title">Conversations needing nudges</span>
+          <span class="section-count">${brief.nudges_needed.length}</span>
+        </div>
+    `;
+    for (const n of brief.nudges_needed) {
+      html += `
+        <div class="card" id="conv-card-${n.notion_id}">
+          <div class="card-title">${escapeHtml(n.topic)}</div>
+          <div class="card-meta">
+            <span>With ${escapeHtml(n.with)}</span>
+            <span class="badge badge-risk">Overdue ${n.overdue_by_days}d</span>
+            ${n.blocks ? `<span>Blocking: ${escapeHtml(n.blocks)}</span>` : ""}
+          </div>
+          <div class="card-actions">
+            <button class="btn btn-ghost btn-sm" onclick="markNudgeSent('${n.notion_id}')">Mark nudge sent</button>
+          </div>
+        </div>
+      `;
+    }
+    html += `</div>`;
+  }
+
+  // Uncommunicated decisions
+  if (brief.uncommunicated_decisions?.length) {
+    html += `
+      <div class="section">
+        <div class="section-header">
+          <span class="section-title">Decisions to communicate</span>
+          <span class="section-count">${brief.uncommunicated_decisions.length}</span>
+        </div>
+    `;
+    for (const d of brief.uncommunicated_decisions) {
+      html += `
+        <div class="card" id="decision-card-${d.notion_id}">
+          <div class="card-title">${escapeHtml(d.title)}</div>
+          <div class="card-meta">
+            <span>Made ${fmtDate(d.date_made)}</span>
+            <span>→ ${escapeHtml((d.communicate_to || []).join(", "))}</span>
+          </div>
+          <div class="card-actions">
+            <button class="btn btn-ghost btn-sm" onclick="markDecisionCommunicated('${d.notion_id}')">Mark communicated</button>
+          </div>
+        </div>
+      `;
+    }
+    html += `</div>`;
+  }
+
+  // Tomorrow's plan
+  if (brief.tomorrow_priorities?.length || brief.tomorrow_focus_summary) {
+    html += `
+      <div class="section">
+        <div class="section-header">
+          <span class="section-title">Tomorrow's plan</span>
+        </div>
+    `;
+    if (brief.tomorrow_focus_summary) {
+      html += `<div class="warning-banner" style="background:rgba(108,142,245,0.08);border-color:rgba(108,142,245,0.25);color:var(--accent)">${escapeHtml(brief.tomorrow_focus_summary)}</div>`;
+    }
+    for (const t of (brief.tomorrow_priorities || [])) {
+      html += `
+        <div class="card">
+          <div class="card-title">${escapeHtml(t.title)}</div>
+          <div class="card-notes">${escapeHtml(t.reason)}</div>
+        </div>
+      `;
+    }
+    html += `</div>`;
+  }
+
+  panel.innerHTML = html;
+}
+
+// ---------------------------------------------------------------------------
+// Brain Dump
+// ---------------------------------------------------------------------------
+
+function setInputType(type) {
+  state.inputType = type;
+  document.querySelectorAll(".type-pill").forEach(pill => {
+    pill.classList.toggle("active", pill.dataset.type === type);
+  });
+}
+
+function appendMessage(role, content, filedSummary = null) {
+  const thread = document.getElementById("chat-thread");
+  const div = document.createElement("div");
+  div.className = `chat-message ${role}`;
+  div.textContent = content;
+
+  if (filedSummary && filedSummary.length > 0) {
+    const summary = document.createElement("div");
+    summary.className = "filed-summary";
+    const counts = {};
+    filedSummary.forEach(f => { counts[f.entity] = (counts[f.entity] || 0) + 1; });
+    const countStr = Object.entries(counts).map(([k, v]) => `${v} ${k}(s)`).join(", ");
+    summary.innerHTML = `
+      <div class="filed-title">✓ Filed ${escapeHtml(countStr)}</div>
+      <ul>${filedSummary.map(f => `<li>${escapeHtml(f.title)}</li>`).join("")}</ul>
+    `;
+    div.appendChild(summary);
+  }
+
+  thread.appendChild(div);
+  thread.scrollTop = thread.scrollHeight;
+}
+
+async function sendMessage() {
+  const input = document.getElementById("chat-input");
+  const content = input.value.trim();
+  if (!content) return;
+
+  input.value = "";
+  input.style.height = "auto";
+
+  appendMessage("user", content);
+  state.chatHistory.push({ role: "user", content });
+
+  // Show typing indicator
+  const thread = document.getElementById("chat-thread");
+  const typingDiv = document.createElement("div");
+  typingDiv.className = "chat-message assistant";
+  typingDiv.id = "typing-indicator";
+  typingDiv.textContent = "…";
+  thread.appendChild(typingDiv);
+  thread.scrollTop = thread.scrollHeight;
+
+  try {
+    const result = await api("/api/process", {
+      method: "POST",
+      body: JSON.stringify({
+        content,
+        input_type: state.inputType,
+        extra_context: "",
+        history: state.chatHistory.slice(0, -1), // exclude the message we just added
+      }),
+    });
+
+    typingDiv.remove();
+
+    if (result.type === "items") {
+      appendMessage("assistant", result.message, result.items_filed);
+    } else {
+      appendMessage("assistant", result.message);
+    }
+
+    state.chatHistory.push({ role: "assistant", content: result.message });
+  } catch (err) {
+    typingDiv.remove();
+    appendMessage("assistant", `Error: ${err.message}`);
+  }
+}
+
+function newSession() {
+  state.chatHistory = [];
+  document.getElementById("chat-thread").innerHTML = "";
+}
+
+async function loadWaitingItems() {
+  const container = document.getElementById("waiting-items");
+  try {
+    const items = await api("/api/items");
+    const waiting = items.filter(i => i.status === "Waiting");
+    if (!waiting.length) {
+      container.innerHTML = `<div class="empty-state" style="padding:12px">No items waiting for context.</div>`;
+      return;
+    }
+    container.innerHTML = waiting.map(item => `
+      <div class="card" style="margin-bottom:6px">
+        <div class="card-title">${escapeHtml(item.title)}</div>
+        <div class="card-meta">${escapeHtml(item.owner || "")} ${item.due ? `· Due ${fmtDate(item.due)}` : ""}</div>
+        <div class="card-actions">
+          <button class="btn btn-ghost btn-sm" onclick="prefillChat(${JSON.stringify(escapeHtml(item.title))})">Add context</button>
+        </div>
+      </div>
+    `).join("");
+  } catch (err) {
+    container.innerHTML = `<div class="empty-state" style="padding:12px">Could not load waiting items.</div>`;
+  }
+}
+
+function prefillChat(title) {
+  const input = document.getElementById("chat-input");
+  input.value = `Context on: ${title}\n\n`;
+  input.focus();
+}
+
+// ---------------------------------------------------------------------------
+// Inline update actions
+// ---------------------------------------------------------------------------
+
+async function updateItemStatus(id, status) {
+  try {
+    await api(`/api/item/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+  } catch (err) {
+    alert(`Failed to update: ${err.message}`);
+  }
+}
+
+async function markDecisionCommunicated(id) {
+  try {
+    await api(`/api/decision/${id}`, { method: "PATCH", body: JSON.stringify({}) });
+    const card = document.getElementById(`decision-card-${id}`);
+    if (card) card.remove();
+  } catch (err) {
+    alert(`Failed to update: ${err.message}`);
+  }
+}
+
+async function markNudgeSent(id) {
+  try {
+    await api(`/api/conversation/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ action: "nudge" }),
+    });
+    const card = document.getElementById(`conv-card-${id}`);
+    if (card) card.remove();
+  } catch (err) {
+    alert(`Failed to update: ${err.message}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Integration status
+// ---------------------------------------------------------------------------
+
+async function loadStatus() {
+  try {
+    const status = await api("/api/status");
+    const bar = document.getElementById("status-bar");
+    const sources = ["notion", "calendar", "basecamp", "anthropic"];
+    bar.innerHTML = sources.map(s => {
+      const ok = status[s]?.ok;
+      return `<span class="status-dot ${ok ? "ok" : "error"}" title="${s}: ${ok ? "OK" : (status[s]?.error || "error")}"></span>`;
+    }).join("") + `<span style="margin-left:4px">${sources.filter(s => status[s]?.ok).length}/${sources.length} sources</span>`;
+  } catch {
+    // status check is best-effort
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Chat input auto-resize and keyboard shortcut
+// ---------------------------------------------------------------------------
+
+function initChatInput() {
+  const input = document.getElementById("chat-input");
+  input.addEventListener("input", () => {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 160) + "px";
+  });
+  input.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      sendMessage();
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Init
+// ---------------------------------------------------------------------------
+
+document.addEventListener("DOMContentLoaded", () => {
+  // Tab buttons
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+  });
+
+  // Input type pills
+  document.querySelectorAll(".type-pill").forEach(pill => {
+    pill.addEventListener("click", () => setInputType(pill.dataset.type));
+  });
+
+  // Send button
+  document.getElementById("send-btn").addEventListener("click", sendMessage);
+
+  // New session button
+  document.getElementById("new-session-btn").addEventListener("click", newSession);
+
+  initChatInput();
+
+  // Load integration status
+  loadStatus();
+
+  // Auto-select tab based on time of day
+  activateTab(autoSelectTab());
+
+  // Set first input type pill as active
+  setInputType(state.inputType);
+});

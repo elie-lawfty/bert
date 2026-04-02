@@ -1,0 +1,22 @@
+# Secrets — never bake into the image; injected via docker-compose env_file
+.env
+
+# OAuth credentials — mounted as a volume at runtime (see docker-compose.yml)
+credentials.json
+token.json
+google_credentials/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Dev / editor artifacts
+.git/
+.venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/

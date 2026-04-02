@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Virtual TPM</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+<div id="app">
+
+  <!-- Header / tab bar -->
+  <div id="header">
+    <h1>Virtual TPM</h1>
+    <div class="tabs">
+      <button class="tab-btn" data-tab="morning">Morning</button>
+      <button class="tab-btn" data-tab="brain-dump">Brain Dump</button>
+      <button class="tab-btn" data-tab="evening">Evening</button>
+    </div>
+    <div id="status-bar">
+      <!-- Populated by app.js loadStatus() -->
+    </div>
+  </div>
+
+  <!-- Content area -->
+  <div id="content">
+
+    <!-- Morning tab -->
+    <div class="tab-panel" id="morning-panel">
+      <div class="loading-spinner">
+        <div class="spinner-icon"></div> Generating morning brief…
+      </div>
+    </div>
+
+    <!-- Brain Dump tab -->
+    <div id="brain-dump-panel" class="tab-panel">
+
+      <!-- Input type selector -->
+      <div class="input-type-bar">
+        <button class="type-pill active" data-type="Meeting transcript">Meeting transcript</button>
+        <button class="type-pill" data-type="Slack thread">Slack thread</button>
+        <button class="type-pill" data-type="Decision / note">Decision / note</button>
+        <button class="type-pill" data-type="Question / unknown">Question / unknown</button>
+        <button class="type-pill" data-type="Other">Other</button>
+        <button class="btn btn-ghost btn-sm" id="new-session-btn" style="margin-left:auto">New session</button>
+      </div>
+
+      <!-- Chat interface -->
+      <div class="chat-container">
+        <div class="chat-thread" id="chat-thread">
+          <!-- Messages appended by app.js -->
+        </div>
+        <div class="chat-input-row">
+          <textarea
+            id="chat-input"
+            placeholder="Paste meeting notes, a Slack thread, a quick decision — anything. Press Cmd+Enter to send."
+          ></textarea>
+          <button class="btn btn-primary" id="send-btn">Send</button>
+        </div>
+      </div>
+
+      <!-- Waiting items panel -->
+      <div class="waiting-panel">
+        <div class="section-header">
+          <span class="section-title">Recent items needing context</span>
+        </div>
+        <div id="waiting-items">
+          <!-- Populated by app.js loadWaitingItems() -->
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Evening tab -->
+    <div class="tab-panel" id="evening-panel">
+      <div class="loading-spinner">
+        <div class="spinner-icon"></div> Generating evening brief…
+      </div>
+    </div>
+
+  </div><!-- /#content -->
+</div><!-- /#app -->
+
+<script src="/static/app.js"></script>
+</body>
+</html>
