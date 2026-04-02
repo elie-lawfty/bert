@@ -119,6 +119,28 @@ Based on an assumed throughput of ~3 items per day (midpoint of 2–4):
 
 ---
 
+## Feature 3: Morning Brief Priority Color Coding
+
+### Purpose
+
+Each priority card in the morning brief is color-coded so urgency is immediately visible without reading the reason text.
+
+### Color scale
+
+| Color | Meaning | Criteria (Claude judges) |
+|---|---|---|
+| Green | Should be done today, no immediate consequence if it slips | Normal P2/P3 task, no due date pressure, not blocking anything critical |
+| Orange | Critical to do today | Due today, or P1 with active dependencies, or blocking another team |
+| Red | Overdue and a significant risk if not tackled today | Past due date AND (risk_flag set, or blocking a downstream item, or P1 that has already slipped) |
+
+Claude makes the urgency call based on due date, priority, risk flag, and project context — not a mechanical formula. The goal is to surface genuine risk, not flag everything red.
+
+### Scope
+
+Morning brief only — the "Today's priorities" section. Evening brief tomorrow-priorities are not color-coded in this release.
+
+---
+
 ## Out of scope for this extension
 
 - Email / Slack notification integration

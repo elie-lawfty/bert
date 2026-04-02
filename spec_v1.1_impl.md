@@ -295,6 +295,59 @@ Add tab panel (after brain-dump-panel):
 
 ---
 
+## Step 5 — Morning brief priority color coding
+
+### Prompt change (`prompts.py` — `MORNING_BRIEF`)
+
+Add `urgency` to the priorities array schema:
+
+```json
+"priorities": [
+  {
+    "title": str,
+    "notion_id": str,
+    "reason": "1 sentence why this is today's priority",
+    "owner": str,
+    "due": str | null,
+    "urgency": "green" | "orange" | "red"
+  }
+]
+```
+
+Add to the Rules section of the prompt:
+```
+- urgency: judge each priority item based on its due date, priority level, risk flag, and whether it blocks other work.
+  red   = overdue AND significant risk (risk_flag set, blocks another team, or P1 that has already slipped)
+  orange = critical today (due today, P1 with active dependencies, or blocking another team)
+  green  = should be done today but can slip a day without serious consequence
+  Default to green when uncertain. Do not inflate urgency.
+```
+
+### Frontend change (`app.js` — `renderMorningBrief`)
+
+Each priority card gets a left-border color based on `item.urgency`:
+
+```js
+const urgencyClass = item.urgency === "red" ? "urgency-red"
+                   : item.urgency === "orange" ? "urgency-orange"
+                   : "urgency-green";
+
+html += `<div class="card urgency-card ${urgencyClass}" ...>`;
+```
+
+### CSS additions (`style.css`)
+
+```css
+.urgency-card { border-left: 3px solid transparent; }
+.urgency-card.urgency-green  { border-left-color: var(--success); }
+.urgency-card.urgency-orange { border-left-color: var(--warning); }
+.urgency-card.urgency-red    { border-left-color: var(--danger); }
+```
+
+No other visual change — the colored left border is the only indicator. No icons or badges needed.
+
+---
+
 ## Files changed summary
 
 | File | Change |
@@ -305,4 +358,5 @@ Add tab panel (after brain-dump-panel):
 | `main.py` | Add `/api/stats`, `/api/advisor/session`, `/api/advisor/message` |
 | `dashboard.html` | Add Advisor tab button + panel, update header stats markup |
 | `app.js` | Add advisor session/message/render logic, stats loading |
-| `style.css` | Add stat badge styles, pending action note style |
+| `style.css` | Add stat badge styles, pending action note style, urgency card border colors |
+| `prompts.py` | Add `urgency` field to `MORNING_BRIEF` priorities schema + judgment rules |
