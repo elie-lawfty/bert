@@ -34,11 +34,15 @@ _morning_brief_timestamp: datetime | None = None
 _evening_brief_cache: dict | None = None
 _evening_brief_timestamp: datetime | None = None
 
+_weekly_review_cache: dict | None = None
+_weekly_review_timestamp: datetime | None = None
+
 CACHE_TTL_HOURS = 4
 
 _DISK_CACHE_FILES = {
     "morning": "brief_morning.json",
     "evening": "brief_evening.json",
+    "weekly": "brief_weekly.json",
 }
 
 
@@ -251,6 +255,17 @@ def process_input(
         }
 
 
+def _item_meta(entity: str, item: dict) -> dict:
+    """Extract display metadata from a Claude-parsed item for the filed summary."""
+    if entity == "item":
+        return {k: item[k] for k in ("priority", "owner", "due") if item.get(k)}
+    if entity == "decision":
+        return {k: item[k] for k in ("communicate_to",) if item.get(k)}
+    if entity == "conversation":
+        return {k: item[k] for k in ("with", "nudge_date") if item.get(k)}
+    return {}
+
+
 def _write_items_to_notion(items: list[dict]) -> list[dict]:
     """
     Write each item from Claude's JSON output to the appropriate Notion database.
@@ -277,14 +292,11 @@ def _write_items_to_notion(items: list[dict]) -> list[dict]:
                 logger.warning("Unknown entity type '%s' — skipping", entity)
                 continue
 
+            meta = _item_meta(entity, item)
+
             if existing_id:
                 logger.info("Skipping duplicate %s: '%s' (already exists as %s)", entity, title, existing_id)
-                filed.append({
-                    "entity": entity,
-                    "title": title,
-                    "notion_id": existing_id,
-                    "skipped": True,
-                })
+                filed.append({"entity": entity, "title": title, "notion_id": existing_id, "skipped": True, **meta})
                 continue
 
             if entity == "item":
@@ -294,12 +306,7 @@ def _write_items_to_notion(items: list[dict]) -> list[dict]:
             else:
                 notion_id = notion_client.create_conversation(item)
 
-            filed.append({
-                "entity": entity,
-                "title": title,
-                "notion_id": notion_id,
-                "skipped": False,
-            })
+            filed.append({"entity": entity, "title": title, "notion_id": notion_id, "skipped": False, **meta})
             logger.info("Filed %s: %s (%s)", entity, title, notion_id)
         except Exception as exc:
             logger.error("Failed to write %s '%s' to Notion: %s", entity, title, exc)
@@ -524,5 +531,82 @@ def get_evening_brief(force: bool = False) -> dict | None:
         _evening_brief_timestamp = ts
         logger.info("Loaded evening brief from disk (generated at %s).", ts)
         return brief
+
+    return None
+
+
+# ---------------------------------------------------------------------------
+# generate_weekly_review
+# ---------------------------------------------------------------------------
+
+def generate_weekly_review() -> dict:
+    """
+    Gather Notion data and ask Claude to generate the weekly review.
+    Cached to disk as brief_weekly.json, valid for the same calendar day.
+    """
+    global _weekly_review_cache, _weekly_review_timestamp
+
+    logger.info("Generating weekly review...")
+
+    data = {}
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        futures = {
+            executor.submit(notion_client.get_open_items): "items",
+            executor.submit(notion_client.get_pending_conversations): "conversations",
+            executor.submit(notion_client.get_uncommunicated_decisions): "decisions",
+            executor.submit(notion_client.get_context_page): "context_page",
+        }
+        for future in as_completed(futures):
+            key = futures[future]
+            try:
+                data[key] = future.result()
+            except Exception as exc:
+                logger.warning("Weekly review data fetch failed for %s: %s", key, exc)
+                data[key] = [] if key != "context_page" else "(unavailable)"
+
+    prompt_text = prompts.WEEKLY_REVIEW.format(
+        SYSTEM_BASE=prompts.SYSTEM_BASE,
+        date=datetime.now().strftime("%Y-%m-%d"),
+        context_page=data.get("context_page", ""),
+        items=json.dumps(data.get("items", []), indent=2),
+        conversations=json.dumps(data.get("conversations", []), indent=2),
+        decisions=json.dumps(data.get("decisions", []), indent=2),
+    )
+
+    raw = _call_claude(prompts.SYSTEM_BASE, [{"role": "user", "content": prompt_text}])
+    logger.debug("generate_weekly_review raw Claude response: %s", raw)
+    raw = _strip_code_fences(raw)
+
+    try:
+        review = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        logger.error("Weekly review: Claude returned invalid JSON: %s", exc)
+        review = {"error": "Failed to parse Claude response", "raw": raw}
+
+    _weekly_review_cache = review
+    _weekly_review_timestamp = datetime.utcnow()
+    _save_brief_to_disk("weekly", review, _weekly_review_timestamp)
+    logger.info("Weekly review generated and cached.")
+    return review
+
+
+def get_weekly_review(force: bool = False) -> dict | None:
+    """
+    Return the weekly review if a fresh cache exists (same calendar day), else None.
+    """
+    global _weekly_review_cache, _weekly_review_timestamp
+
+    if force:
+        return generate_weekly_review()
+
+    if _cache_is_fresh(_weekly_review_timestamp):
+        return _weekly_review_cache
+
+    review, ts = _load_brief_from_disk("weekly")
+    if review is not None and _disk_cache_is_today(ts):
+        _weekly_review_cache = review
+        _weekly_review_timestamp = ts
+        logger.info("Loaded weekly review from disk (generated at %s).", ts)
+        return review
 
     return None

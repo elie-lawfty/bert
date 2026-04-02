@@ -4,7 +4,10 @@ prompts.py — All Claude API prompts as string constants.
 No logic in this file. All prompts are used by orchestrator.py.
 """
 
-SYSTEM_BASE = """You are a technical project manager assistant for a Salesforce CRM migration at Lawfty, a legal tech company. The project has approximately 8 weeks remaining to launch.
+import os
+_APP_NAME = os.getenv("VTPM_NAME", "Virtual TPM")
+
+SYSTEM_BASE = f"""You are {_APP_NAME}, a technical project manager assistant for a Salesforce CRM migration at Lawfty, a legal tech company. The project has approximately 8 weeks remaining to launch.
 
 Your job: help the VP of Technology (Elie) maintain a clear picture of what needs to happen, surface risks proactively, and reduce cognitive overhead by handling triage and organization.
 
@@ -253,3 +256,57 @@ Rules:
     create_decision:     title, status, made_by, communicate_to, notes, source
 - If an action was just executed (you will see [Action executed: ...] in the history), acknowledge briefly and continue.
 - Keep responses concise. No preamble. No "Certainly!" or similar filler."""
+
+
+WEEKLY_REVIEW = """{SYSTEM_BASE}
+
+TODAY: {date}
+
+PROJECT CONTEXT:
+{context_page}
+
+ALL OPEN ITEMS:
+{items}
+
+PENDING CONVERSATIONS:
+{conversations}
+
+UNCOMMUNICATED DECISIONS:
+{decisions}
+
+Generate a weekly review. Return ONLY valid JSON with this exact structure:
+{{
+  "coming_up": [
+    {{
+      "type": "item" | "conversation" | "decision",
+      "title": str,
+      "notion_id": str,
+      "date": str,
+      "date_label": str,
+      "owner": str | null
+    }}
+  ],
+  "needs_input": [
+    {{
+      "type": "item" | "conversation" | "decision",
+      "title": str,
+      "notion_id": str,
+      "reason": str
+    }}
+  ]
+}}
+
+Rules:
+- coming_up: include all items/conversations/decisions with a due date or nudge date
+  in the next 14 days from today ({date}). Sort chronologically by date. No cap on count.
+- needs_input: flag two categories —
+    1. Ambiguous timeline: items where it is plausible they could need to be tackled
+       within 14 days, but there is not enough information to confirm they won't.
+       The absence of a due date alone is not disqualifying — flag it if scope or
+       dependencies suggest it could be near-term. Err on the side of surfacing.
+    2. Insufficient context: items that cannot be confidently tracked regardless of
+       timeline — no owner and no due date, vague title, stale with no resolution,
+       conversations with no nudge date, or unclear relevance to current project phase.
+  Write a 1-sentence reason for each flagged item naming specifically what's missing
+  or ambiguous. Do not flag well-defined items just because they lack a due date.
+- Do not include Done, Deferred, or Cancelled items in either section."""

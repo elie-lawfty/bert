@@ -33,6 +33,15 @@ A dedicated tab for end-of-week or start-of-week review. Two sections:
 ### Configurable assistant name ("Bert")
 Replace the hardcoded "Virtual TPM" label throughout the UI with a configurable name read from an env var (`VTPM_NAME`, defaulting to "Virtual TPM"). Desired name: **Bert**. Affects: page title, header `<h1>`, browser tab title, and any references in the system prompt. The system prompt persona could also be lightly adjusted to match — e.g. "You are Bert, a technical project manager assistant…"
 
+### Activity changelog and History tab
+Track all creates and updates made through vTPM in a local append-only JSONL log (`changelog.jsonl`). Each entry: `{ ts, action, entity, id, title, changes: {field: [old, new]} }`. Supplement with Notion's `last_edited_time` to catch direct Notion edits.
+
+Two surfaces:
+1. **Evening brief — "Today's activity"** section: filed X items, updated Y, decided Z. Collapsed by default, expandable. Merges with / replaces the existing "What moved today" section which currently only covers status changes.
+2. **History tab** — reverse-chronological log grouped by day, entity badge + title + change summary (e.g. `status Open → Done`). Filterable by entity type. Pure data render, no Claude generation needed.
+
+Local JSONL is the starting point; data can be migrated to a Notion DB later if needed.
+
 ### Streaming Claude responses in chat (Brain Dump + Advisor)
 Switch from waiting for the full Claude response to streaming tokens as they're generated. The Anthropic SDK supports this via `client.messages.stream()`. Frontend would use `EventSource` or chunked fetch to render words as they arrive — makes the chat feel much more responsive on long responses. Requires refactoring the affected endpoints to use Server-Sent Events (SSE) instead of a single JSON response.
 

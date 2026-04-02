@@ -92,7 +92,7 @@ function activateTab(tabName) {
   if (tabName === "morning") loadMorningBrief(false);
   if (tabName === "evening") loadEveningBrief(false);
   if (tabName === "brain-dump") loadWaitingItems();
-  if (tabName === "advisor" && !advisorState.sessionLoaded) initAdvisorSession();
+  if (tabName === "weekly") loadWeeklyReview(false);
 }
 
 function autoSelectTab() {
@@ -124,12 +124,21 @@ async function loadMorningBrief(force = false) {
 }
 
 function renderBriefEmpty(panel, type) {
-  const label = type === "morning" ? "morning brief" : "evening brief";
-  const refreshUrl = type === "morning" ? "/api/refresh-morning" : "/api/refresh-evening";
+  let label, refreshUrl;
+  if (type === "morning") {
+    label = "morning brief";
+    refreshUrl = "/api/refresh-morning";
+  } else if (type === "weekly") {
+    label = "weekly review";
+    refreshUrl = "/api/refresh-weekly";
+  } else {
+    label = "evening brief";
+    refreshUrl = "/api/refresh-evening";
+  }
   panel.innerHTML = `
     <div class="empty-state brief-empty">
       <p>No ${label} for today yet.</p>
-      <button class="btn btn-primary" onclick="generateBrief('${type}')">Generate ${label}</button>
+      <button class="btn btn-primary" onclick="${type === 'weekly' ? 'loadWeeklyReview(true)' : `generateBrief('${type}')`}">Generate ${label}</button>
     </div>
   `;
 }
@@ -230,6 +239,7 @@ function renderMorningBrief(brief) {
               <option>Deferred</option>
               <option>Waiting</option>
             </select>
+            ${advisorBtn(`Re: "${item.title}": `)}
           </div>
         </div>
       `;
@@ -252,6 +262,7 @@ function renderMorningBrief(brief) {
           <div class="card-title">${escapeHtml(flag.title)}</div>
           <div class="card-notes">${escapeHtml(flag.detail)}</div>
           ${flag.blocks ? `<div class="card-meta" style="margin-top:6px">Blocking: ${escapeHtml(flag.blocks)}</div>` : ""}
+          <div class="card-actions">${advisorBtn(`Re: "${flag.title}": `)}</div>
         </div>
       `;
     }
@@ -285,6 +296,7 @@ function renderMorningBrief(brief) {
   }
 
   panel.innerHTML = html;
+  attachAdvisorButtons(panel);
 }
 
 // ---------------------------------------------------------------------------
@@ -367,6 +379,7 @@ function renderEveningBrief(brief) {
           <div class="card-title">${escapeHtml(s.title)}</div>
           <div class="card-meta"><span>${s.days_open} day${s.days_open !== 1 ? "s" : ""} open</span></div>
           <div class="card-notes">${escapeHtml(s.concern)}</div>
+          <div class="card-actions">${advisorBtn(`Re: "${s.title}": `)}</div>
         </div>
       `;
     }
@@ -393,6 +406,7 @@ function renderEveningBrief(brief) {
           </div>
           <div class="card-actions">
             <button class="btn btn-ghost btn-sm" onclick="markNudgeSent('${n.notion_id}')">Mark nudge sent</button>
+            ${advisorBtn(`Re: conversation "${n.topic}" with ${n.with}: `)}
           </div>
         </div>
       `;
@@ -449,6 +463,102 @@ function renderEveningBrief(brief) {
   }
 
   panel.innerHTML = html;
+  attachAdvisorButtons(panel);
+}
+
+// ---------------------------------------------------------------------------
+// Weekly Review
+// ---------------------------------------------------------------------------
+
+async function loadWeeklyReview(force = false) {
+  const panel = document.getElementById("weekly-panel");
+  showLoading(panel);
+  try {
+    const review = await api(force ? "/api/refresh-weekly" : "/api/weekly");
+    if (review.status === "no_cache") {
+      renderBriefEmpty(panel, "weekly");
+      return;
+    }
+    renderWeeklyReview(review);
+  } catch (err) {
+    panel.innerHTML = `<div class="empty-state">Failed to load weekly review: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function renderWeeklyReview(review) {
+  const panel = document.getElementById("weekly-panel");
+  if (review.error) {
+    panel.innerHTML = `<div class="empty-state">Error: ${escapeHtml(review.error)}</div>`;
+    return;
+  }
+
+  const generatedAt = review._generated_at ? fmt(review._generated_at) : "just now";
+  let html = `
+    <div class="brief-header">
+      <span class="brief-date">Weekly Review</span>
+      <div class="brief-meta">
+        <span>Generated ${escapeHtml(generatedAt)}</span>
+        <button class="btn btn-ghost btn-sm" onclick="loadWeeklyReview(true)">Refresh</button>
+      </div>
+    </div>
+  `;
+
+  // Coming up
+  if (review.coming_up?.length) {
+    html += `
+      <div class="section">
+        <div class="section-header">
+          <span class="section-title">Coming up — next 14 days</span>
+          <span class="section-count">${review.coming_up.length}</span>
+        </div>
+    `;
+    for (const item of review.coming_up) {
+      const entityClass = `filed-entity-${escapeHtml(item.type)}`;
+      html += `
+        <div class="card">
+          <div class="card-title">
+            <span class="filed-entity-badge ${entityClass}">${escapeHtml(ENTITY_LABELS[item.type] || item.type)}</span>
+            ${escapeHtml(item.title)}
+          </div>
+          <div class="card-meta">
+            <span>${escapeHtml(item.date_label || item.date || "")}</span>
+            ${item.owner ? `<span>${escapeHtml(item.owner)}</span>` : ""}
+          </div>
+        </div>
+      `;
+    }
+    html += `</div>`;
+  } else {
+    html += `<div class="section"><div class="empty-state" style="padding:16px">Nothing due in the next 14 days.</div></div>`;
+  }
+
+  // Needs input
+  if (review.needs_input?.length) {
+    html += `
+      <div class="section">
+        <div class="section-header">
+          <span class="section-title">Needs your input</span>
+          <span class="section-count">${review.needs_input.length}</span>
+        </div>
+    `;
+    for (const item of review.needs_input) {
+      const entityClass = `filed-entity-${escapeHtml(item.type)}`;
+      html += `
+        <div class="card flag-card">
+          <div class="card-title">
+            <span class="filed-entity-badge ${entityClass}">${escapeHtml(ENTITY_LABELS[item.type] || item.type)}</span>
+            ${escapeHtml(item.title)}
+          </div>
+          <div class="card-notes">${escapeHtml(item.reason)}</div>
+        </div>
+      `;
+    }
+    html += `</div>`;
+  } else {
+    html += `<div class="section"><div class="empty-state" style="padding:16px">Everything looks well-defined.</div></div>`;
+  }
+
+  panel.innerHTML = html;
 }
 
 // ---------------------------------------------------------------------------
@@ -481,11 +591,21 @@ function appendMessage(role, content, filedSummary = null) {
     summary.className = "filed-summary";
 
     let inner = `<div class="filed-title">✓ Filed ${escapeHtml(countStr)}</div>`;
-    inner += `<ul>${newItems.map(f => `
+    inner += `<ul>${newItems.map(f => {
+      const meta = [];
+      if (f.priority) meta.push(f.priority);
+      if (f.owner)    meta.push(f.owner);
+      if (f.due)      meta.push(`Due ${fmtDate(f.due)}`);
+      if (f.nudge_date) meta.push(`Nudge ${fmtDate(f.nudge_date)}`);
+      if (f.with)     meta.push(`With ${escapeHtml(f.with)}`);
+      if (f.communicate_to?.length) meta.push(`→ ${f.communicate_to.map(escapeHtml).join(", ")}`);
+      return `
       <li>
         <span class="filed-entity-badge filed-entity-${escapeHtml(f.entity)}">${escapeHtml(ENTITY_LABELS[f.entity] || f.entity)}</span>
         ${escapeHtml(f.title)}
-      </li>`).join("")}</ul>`;
+        ${meta.length ? `<span class="filed-meta">${meta.join(" · ")}</span>` : ""}
+      </li>`;
+    }).join("")}</ul>`;
 
     if (skipped.length > 0) {
       inner += `<div class="filed-skipped">Already in Notion (${skipped.length} skipped)</div>`;
@@ -498,7 +618,7 @@ function appendMessage(role, content, filedSummary = null) {
   }
 
   thread.appendChild(div);
-  thread.scrollTop = thread.scrollHeight;
+  requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
 }
 
 async function sendMessage() {
@@ -519,7 +639,7 @@ async function sendMessage() {
   typingDiv.id = "typing-indicator";
   typingDiv.innerHTML = `<span class="chat-spinner"></span>`;
   thread.appendChild(typingDiv);
-  thread.scrollTop = thread.scrollHeight;
+  requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
 
   try {
     const result = await api("/api/process", {
@@ -673,8 +793,31 @@ async function loadStatus() {
 }
 
 // ---------------------------------------------------------------------------
-// Advisor
+// Advisor helpers
 // ---------------------------------------------------------------------------
+
+function focusAdvisorWithContext(context) {
+  const input = document.getElementById("advisor-input");
+  input.value = context;
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 160) + "px";
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+
+function attachAdvisorButtons(panel) {
+  panel.querySelectorAll(".advisor-btn").forEach(btn => {
+    btn.addEventListener("click", () => focusAdvisorWithContext(btn.dataset.context));
+  });
+}
+
+function advisorBtn(context) {
+  const safe = escapeHtml(context).replace(/"/g, "&quot;");
+  return `<button class="btn btn-ghost btn-sm advisor-btn" data-context="${safe}">To advisor →</button>`;
+}
+
+// ---------------------------------------------------------------------------
+// Advisor
 
 const advisorState = {
   sessionLoaded: false,
@@ -708,23 +851,39 @@ function appendAdvisorMessage(role, content, pendingAction = null) {
   }
 
   if (pendingAction) {
-    const note = document.createElement("div");
-    note.className = "pending-action-note";
-    note.textContent = `Pending: ${pendingAction}`;
-    div.appendChild(note);
+    const callout = document.createElement("div");
+    callout.className = "action-callout";
+    callout.innerHTML = `
+      <div class="action-callout-description">${escapeHtml(pendingAction)}</div>
+      <div class="action-callout-buttons">
+        <button class="btn btn-primary btn-sm action-approve-btn">Approve</button>
+        <button class="btn btn-ghost btn-sm action-dismiss-btn">Dismiss</button>
+      </div>
+    `;
+    callout.querySelector(".action-approve-btn").addEventListener("click", () => {
+      callout.remove();
+      sendAdvisorMessage("yes");
+    });
+    callout.querySelector(".action-dismiss-btn").addEventListener("click", () => {
+      callout.remove();
+      sendAdvisorMessage("no");
+    });
+    div.appendChild(callout);
   }
 
   thread.appendChild(div);
-  thread.scrollTop = thread.scrollHeight;
+  requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
 }
 
-async function sendAdvisorMessage() {
+async function sendAdvisorMessage(messageOverride = null) {
   const input = document.getElementById("advisor-input");
-  const content = input.value.trim();
+  const content = messageOverride !== null ? messageOverride : input.value.trim();
   if (!content) return;
 
-  input.value = "";
-  input.style.height = "auto";
+  if (messageOverride === null) {
+    input.value = "";
+    input.style.height = "auto";
+  }
   appendAdvisorMessage("user", content);
 
   const thread = document.getElementById("advisor-thread");
@@ -733,7 +892,7 @@ async function sendAdvisorMessage() {
   typingDiv.id = "advisor-typing";
   typingDiv.innerHTML = `<span class="chat-spinner"></span>`;
   thread.appendChild(typingDiv);
-  thread.scrollTop = thread.scrollHeight;
+  requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
 
   try {
     const result = await api("/api/advisor/message", {
@@ -810,6 +969,9 @@ document.addEventListener("DOMContentLoaded", () => {
   // Load header stats and integration status
   loadStats();
   loadStatus();
+
+  // Init advisor session in sidebar on page load
+  initAdvisorSession();
 
   // Auto-select tab
   activateTab(autoSelectTab());

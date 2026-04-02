@@ -30,6 +30,8 @@ from flask import Flask, jsonify, render_template, request
 
 load_dotenv()
 
+APP_NAME = os.getenv("VTPM_NAME", "Virtual TPM")
+
 import notion_client
 import calendar_client
 import basecamp_client
@@ -57,7 +59,7 @@ app.secret_key = os.getenv("FLASK_SECRET_KEY", "dev-secret-change-me")
 @app.route("/")
 def index():
     """Serve the single-page dashboard."""
-    return render_template("dashboard.html")
+    return render_template("dashboard.html", app_name=APP_NAME)
 
 
 # ---------------------------------------------------------------------------
@@ -116,6 +118,30 @@ def api_refresh_evening():
         return _brief_response(brief, orchestrator._evening_brief_timestamp)
     except Exception as exc:
         logger.error("/api/refresh-evening failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/weekly")
+def api_weekly():
+    """Return the cached weekly review, or {status: no_cache} if none exists today."""
+    try:
+        review = orchestrator.get_weekly_review(force=False)
+        if review is None:
+            return jsonify({"status": "no_cache"})
+        return _brief_response(review, orchestrator._weekly_review_timestamp)
+    except Exception as exc:
+        logger.error("/api/weekly failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/refresh-weekly")
+def api_refresh_weekly():
+    """Force-regenerate the weekly review and return it."""
+    try:
+        review = orchestrator.get_weekly_review(force=True)
+        return _brief_response(review, orchestrator._weekly_review_timestamp)
+    except Exception as exc:
+        logger.error("/api/refresh-weekly failed: %s", exc)
         return jsonify({"error": str(exc)}), 500
 
 
@@ -274,6 +300,11 @@ def api_calendar_today():
     except Exception as exc:
         logger.error("/api/calendar/today failed: %s", exc)
         return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/config")
+def api_config():
+    return jsonify({"app_name": APP_NAME})
 
 
 # ---------------------------------------------------------------------------

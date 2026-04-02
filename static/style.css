@@ -28,6 +28,7 @@
   --success: #4caf82;
   --warning: #e6a93a;
   --danger: #e05c5c;
+  --teal: #3ecfcf;
   --radius: 8px;
   --radius-sm: 4px;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -160,12 +161,51 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
 .status-dot.ok { background: var(--green); }
 .status-dot.error { background: var(--red); }
 
-/* Content area */
+/* Main layout: tab area + advisor sidebar */
+
+#main-layout {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
 
 #content {
   flex: 1;
   overflow: hidden;
   position: relative;
+}
+
+#advisor-sidebar {
+  width: 360px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.advisor-sidebar-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.advisor-sidebar-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.advisor-sidebar-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 
 .tab-panel {
@@ -422,6 +462,7 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
 
 .filed-summary ul li {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 6px;
 }
@@ -439,6 +480,15 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
 .filed-entity-item         { background: rgba(108,142,245,0.15); color: #6c8ef5; }
 .filed-entity-decision     { background: rgba(230,196,74,0.15);  color: #e6c44a; }
 .filed-entity-conversation { background: rgba(76,175,130,0.15);  color: #4caf82; }
+
+.filed-meta {
+  width: 100%;
+  padding-left: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 1px;
+  margin-bottom: 2px;
+}
 
 .filed-skipped {
   margin-top: 6px;
@@ -509,7 +559,7 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
 }
 
 .chat-message {
-  max-width: 78%;
+  max-width: 75%;
   padding: 10px 14px;
   border-radius: var(--radius);
   font-size: 13px;
@@ -697,31 +747,37 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
 .urgency-card.urgency-red    { border-left-color: var(--danger); }
 
 /* ---------------------------------------------------------------------------
-   Advisor tab
+   Advisor sidebar
 --------------------------------------------------------------------------- */
-
-.advisor-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-}
 
 .advisor-badge {
   font-size: 12px;
   color: var(--text-muted);
 }
 
-.pending-action-note {
-  margin-top: 8px;
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
-  background: rgba(108, 142, 245, 0.1);
-  border: 1px solid rgba(108, 142, 245, 0.25);
-  color: var(--accent);
-  font-size: 12px;
+.action-callout {
+  margin-top: 10px;
+  padding: 12px 14px;
+  background: rgba(108, 142, 245, 0.08);
+  border: 1px solid rgba(108, 142, 245, 0.3);
+  border-radius: var(--radius);
+}
+
+.action-callout-description {
+  font-size: 13px;
+  color: var(--text);
+  margin-bottom: 10px;
+}
+
+.action-callout-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.tab-btn-weekly { color: var(--teal); }
+.tab-btn-weekly.active {
+  color: var(--teal);
+  border-bottom-color: var(--teal);
 }
 
 /* ---------------------------------------------------------------------------
