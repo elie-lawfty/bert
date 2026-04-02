@@ -22,4 +22,19 @@ The Advisor currently only has access to the 3 project databases. Adding `search
 
 ## Features
 
-*(none yet)*
+### Advisor UX — markdown rendering, action callouts, approve button, auto-scroll
+The Advisor returns markdown-formatted responses (bold, lists, headers) but they're rendered as plain text. Add a lightweight markdown renderer (e.g. `marked.js`) to chat messages in both Brain Dump and Advisor. Additionally, proposed action messages should stand out visually — suggested approach is a callout card with a distinct background color and border (similar to a notification or diff block) rather than inline text, so the user can immediately identify what's being proposed vs. what's being explained. Alongside this, add an inline "Approve" button directly on the callout so confirmation is one click rather than typing "yes". The button would POST to `/api/advisor/message` with `{"message": "yes"}` — no backend change needed. Finally, both chat threads (Brain Dump and Advisor) should auto-scroll to the bottom when a new message is appended — currently the thread doesn't reliably scroll after the response renders, requiring manual scrolling to see the answer. Fix with `requestAnimationFrame` to ensure scroll runs after the DOM has fully painted the new content.
+
+### Weekly Review panel
+A dedicated tab for end-of-week or start-of-week review. Two sections:
+1. **Coming up** — items, conversations, and decisions slated for the near term (next 1–2 weeks), grouped by owner or workstream, so the week ahead is visible at a glance.
+2. **Needs clarification** — items VTPM has low confidence about: unclear scope, no due date and no owner, orphaned items with no workstream context, or anything that hasn't been touched in a while and may be stale. Claude synthesizes this list from the Notion snapshot and project context, flagging anything it can't confidently place on the timeline. Goal is to use this as a weekly hygiene check to keep the database clean and well-contextualised.
+
+### Configurable assistant name ("Bert")
+Replace the hardcoded "Virtual TPM" label throughout the UI with a configurable name read from an env var (`VTPM_NAME`, defaulting to "Virtual TPM"). Desired name: **Bert**. Affects: page title, header `<h1>`, browser tab title, and any references in the system prompt. The system prompt persona could also be lightly adjusted to match — e.g. "You are Bert, a technical project manager assistant…"
+
+### Streaming Claude responses in chat (Brain Dump + Advisor)
+Switch from waiting for the full Claude response to streaming tokens as they're generated. The Anthropic SDK supports this via `client.messages.stream()`. Frontend would use `EventSource` or chunked fetch to render words as they arrive — makes the chat feel much more responsive on long responses. Requires refactoring the affected endpoints to use Server-Sent Events (SSE) instead of a single JSON response.
+
+### Real-time backend status during processing
+Surface what the backend is doing while a request is in flight — e.g. "Fetching Notion context… Calling Claude… Writing to Notion…". Also requires SSE. Lower priority than streaming responses since the spinner already signals that work is happening; this would add granularity for debugging and transparency.

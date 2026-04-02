@@ -519,7 +519,8 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
   flex-shrink: 0;
 }
 
-#chat-input {
+#chat-input,
+#advisor-input {
   flex: 1;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -533,8 +534,11 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
   max-height: 160px;
 }
 
-#chat-input:focus { outline: none; border-color: var(--accent); }
-#chat-input::placeholder { color: var(--text-muted); }
+#chat-input:focus,
+#advisor-input:focus { outline: none; border-color: var(--accent); }
+
+#chat-input::placeholder,
+#advisor-input::placeholder { color: var(--text-muted); }
 
 /* Waiting items panel */
 
@@ -572,6 +576,22 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
   animation: spin 0.8s linear infinite;
 }
 
+.chat-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255,255,255,0.15);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  vertical-align: middle;
+}
+
+.typing-indicator {
+  padding: 10px 14px;
+  min-height: 0;
+}
+
 .empty-state {
   padding: 32px;
   text-align: center;
@@ -595,6 +615,21 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
 /* ---------------------------------------------------------------------------
    Urgency card (morning brief priorities)
 --------------------------------------------------------------------------- */
+
+.meeting-prep-notes {
+  margin-top: 8px;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.meeting-prep-notes li {
+  color: var(--text);
+}
 
 .urgency-card {
   border-left: 3px solid transparent;

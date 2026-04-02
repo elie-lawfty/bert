@@ -20,6 +20,7 @@ const state = {
   chatHistory: [],   // [{ role: "user"|"assistant", content: str }]
   morningBrief: null,
   eveningBrief: null,
+  contextItemId: null,  // notion_id of waiting item being addressed, if any
 };
 
 // ---------------------------------------------------------------------------
@@ -177,15 +178,27 @@ function renderMorningBrief(brief) {
     html += `<div class="warning-banner">⚠ Limited focus time today — consider deferring P2 items</div>`;
   }
 
-  if (brief.calendar_note) {
+  if (brief.meeting_prep?.length) {
     html += `
       <div class="section">
-        <div class="card" style="border-left:3px solid var(--accent)">
-          <div class="card-title">📋 Meeting notes available</div>
-          <div class="card-notes">${escapeHtml(brief.calendar_note)}</div>
+        <div class="section-header">
+          <span class="section-title">Meeting prep</span>
+          <span class="section-count">${brief.meeting_prep.length}</span>
         </div>
-      </div>
     `;
+    for (const m of brief.meeting_prep) {
+      const bullets = (m.notes || "").split("• ").filter(Boolean).map(b =>
+        `<li>${escapeHtml(b.trim())}</li>`
+      ).join("");
+      html += `
+        <div class="card" style="border-left:3px solid var(--accent)">
+          <div class="card-title">${escapeHtml(m.meeting)}</div>
+          <div class="card-meta"><span>${escapeHtml(m.time || "")}</span></div>
+          ${bullets ? `<ul class="meeting-prep-notes">${bullets}</ul>` : `<div class="card-notes">${escapeHtml(m.notes || "")}</div>`}
+        </div>
+      `;
+    }
+    html += `</div>`;
   }
 
   // Today's priorities
@@ -486,9 +499,9 @@ async function sendMessage() {
   // Show typing indicator
   const thread = document.getElementById("chat-thread");
   const typingDiv = document.createElement("div");
-  typingDiv.className = "chat-message assistant";
+  typingDiv.className = "chat-message assistant typing-indicator";
   typingDiv.id = "typing-indicator";
-  typingDiv.textContent = "…";
+  typingDiv.innerHTML = `<span class="chat-spinner"></span>`;
   thread.appendChild(typingDiv);
   thread.scrollTop = thread.scrollHeight;
 
@@ -507,6 +520,21 @@ async function sendMessage() {
 
     if (result.type === "items") {
       appendMessage("assistant", result.message, result.items_filed);
+      loadStats();
+
+      // If this came from "Add context" on a waiting item, mark it Open and refresh the panel
+      if (state.contextItemId && result.items_filed && result.items_filed.length > 0) {
+        try {
+          await api(`/api/item/${state.contextItemId}`, {
+            method: "PATCH",
+            body: JSON.stringify({ status: "Open" }),
+          });
+        } catch (e) {
+          // best-effort — don't block the UI
+        }
+        state.contextItemId = null;
+        loadWaitingItems();
+      }
     } else {
       appendMessage("assistant", result.message);
     }
@@ -537,19 +565,24 @@ async function loadWaitingItems() {
         <div class="card-title">${escapeHtml(item.title)}</div>
         <div class="card-meta">${escapeHtml(item.owner || "")} ${item.due ? `· Due ${fmtDate(item.due)}` : ""}</div>
         <div class="card-actions">
-          <button class="btn btn-ghost btn-sm" onclick="prefillChat(${JSON.stringify(escapeHtml(item.title))})">Add context</button>
+          <button class="btn btn-ghost btn-sm prefill-btn" data-title="${escapeHtml(item.title)}" data-id="${escapeHtml(item.notion_id || item.id || "")}">Add context</button>
         </div>
       </div>
     `).join("");
+
+    container.querySelectorAll(".prefill-btn").forEach(btn => {
+      btn.addEventListener("click", () => prefillChat(btn.dataset.title, btn.dataset.id));
+    });
   } catch (err) {
     container.innerHTML = `<div class="empty-state" style="padding:12px">Could not load waiting items.</div>`;
   }
 }
 
-function prefillChat(title) {
+function prefillChat(title, notionId = null) {
   const input = document.getElementById("chat-input");
   input.value = `Context on: ${title}\n\n`;
   input.focus();
+  state.contextItemId = notionId || null;
 }
 
 // ---------------------------------------------------------------------------
@@ -676,9 +709,9 @@ async function sendAdvisorMessage() {
 
   const thread = document.getElementById("advisor-thread");
   const typingDiv = document.createElement("div");
-  typingDiv.className = "chat-message assistant";
+  typingDiv.className = "chat-message assistant typing-indicator";
   typingDiv.id = "advisor-typing";
-  typingDiv.textContent = "…";
+  typingDiv.innerHTML = `<span class="chat-spinner"></span>`;
   thread.appendChild(typingDiv);
   thread.scrollTop = thread.scrollHeight;
 
@@ -689,11 +722,12 @@ async function sendAdvisorMessage() {
     });
     typingDiv.remove();
     appendAdvisorMessage("assistant", result.message, result.pending_action);
+    // Refresh stats if an action was just confirmed and executed (no pending action means it ran)
+    if (!result.pending_action) loadStats();
   } catch (err) {
     typingDiv.remove();
     appendAdvisorMessage("assistant", `Error: ${err.message}`);
   }
-
 }
 
 function initAdvisorInput() {

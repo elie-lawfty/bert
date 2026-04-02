@@ -24,3 +24,6 @@ venv/
 # Debug / scratch
 ___debug/
 .claude/
+
+# Local Claude Code instructions
+CLAUDE.md

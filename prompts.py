@@ -137,13 +137,19 @@ Generate a morning brief. Return ONLY valid JSON with this exact structure:
       "date_made": str
     }}
   ],
-  "calendar_note": str | null
+  "meeting_prep": [
+    {{
+      "meeting": str,
+      "time": str,
+      "notes": str
+    }}
+  ] | null
 }}
 
 Rules:
 - priorities: max 5 items, calibrated to focus time (fewer items if limited time)
 - flags: only genuine risks — do not pad this section
-- calendar_note: only if meeting notes were retrieved and should be pasted into brain dump
+- meeting_prep: one entry per meeting that has relevant context or prep notes — include time, and write notes as 2-3 concise bullet points (use "• " prefix). Omit if no meetings have meaningful prep notes.
 - All notion_id fields must be the actual Notion page ID from the input data
 - urgency: judge each priority item using this scale —
     red    = overdue AND significant risk (risk_flag set, blocks another team, or P1 that has already slipped)

@@ -426,7 +426,13 @@ def api_status():
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    scheduler.start_scheduler()
     port = int(os.getenv("FLASK_PORT", "5000"))
-    logger.info("Virtual TPM starting on port %d", port)
-    app.run(host="0.0.0.0", port=port, debug=False)
+    use_reloader = os.getenv("FLASK_RELOADER", "true").lower() == "true"
+
+    # Flask's reloader runs the process twice (watcher + server child).
+    # Only start the scheduler in the actual server process to avoid duplicates.
+    if not use_reloader or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
+        scheduler.start_scheduler()
+
+    logger.info("Virtual TPM starting on port %d (reloader: %s)", port, use_reloader)
+    app.run(host="0.0.0.0", port=port, debug=False, use_reloader=use_reloader)
