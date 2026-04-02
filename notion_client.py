@@ -566,3 +566,78 @@ def update_conversation_nudge_date(page_id: str, new_date: str) -> None:
 def mark_decision_communicated(page_id: str) -> None:
     """Set Communicated = True on a Decisions DB page."""
     _patch(f"pages/{page_id}", {"properties": {"Communicated": _prop_checkbox(True)}})
+
+
+# ---------------------------------------------------------------------------
+# Generic update helpers (used by Advisor)
+# ---------------------------------------------------------------------------
+
+def update_item(page_id: str, changes: dict) -> None:
+    """
+    Patch any combination of Item fields.
+
+    Supported keys in `changes`:
+        title, status, owner, priority, notes, due, risk_flag
+    Only keys present in `changes` are sent — absent keys are left untouched.
+    """
+    _FIELD_MAP = {
+        "title":     lambda v: ("Title",     _prop_title(v)),
+        "status":    lambda v: ("Status",    _prop_select(v)),
+        "owner":     lambda v: ("Owner",     _prop_select(v)),
+        "priority":  lambda v: ("Priority",  _prop_select(v)),
+        "notes":     lambda v: ("Notes",     _prop_rich_text(v)),
+        "due":       lambda v: ("Due",       _prop_date(v)),
+        "risk_flag": lambda v: ("Risk Flag", _prop_checkbox(v)),
+    }
+    properties = {}
+    for key, val in changes.items():
+        if key in _FIELD_MAP:
+            prop_name, prop_val = _FIELD_MAP[key](val)
+            properties[prop_name] = prop_val
+    if properties:
+        _patch(f"pages/{page_id}", {"properties": properties})
+
+
+def update_conversation(page_id: str, changes: dict) -> None:
+    """
+    Patch any combination of Conversation fields.
+
+    Supported keys in `changes`:
+        title, status, notes, nudge_date, outcome
+    """
+    _FIELD_MAP = {
+        "title":      lambda v: ("Topic",       _prop_title(v)),
+        "status":     lambda v: ("Status",      _prop_select(v)),
+        "notes":      lambda v: ("Notes",       _prop_rich_text(v)),
+        "nudge_date": lambda v: ("Nudge date",  _prop_date(v)),
+        "outcome":    lambda v: ("Outcome",     _prop_rich_text(v)),
+    }
+    properties = {}
+    for key, val in changes.items():
+        if key in _FIELD_MAP:
+            prop_name, prop_val = _FIELD_MAP[key](val)
+            properties[prop_name] = prop_val
+    if properties:
+        _patch(f"pages/{page_id}", {"properties": properties})
+
+
+def update_decision(page_id: str, changes: dict) -> None:
+    """
+    Patch any combination of Decision fields.
+
+    Supported keys in `changes`:
+        status, notes, outcome, communicated
+    """
+    _FIELD_MAP = {
+        "status":      lambda v: ("Status",      _prop_select(v)),
+        "notes":       lambda v: ("Context",     _prop_rich_text(v)),
+        "outcome":     lambda v: ("Outcome",     _prop_rich_text(v)),
+        "communicated": lambda v: ("Communicated", _prop_checkbox(v)),
+    }
+    properties = {}
+    for key, val in changes.items():
+        if key in _FIELD_MAP:
+            prop_name, prop_val = _FIELD_MAP[key](val)
+            properties[prop_name] = prop_val
+    if properties:
+        _patch(f"pages/{page_id}", {"properties": properties})

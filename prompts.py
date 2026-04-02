@@ -117,7 +117,8 @@ Generate a morning brief. Return ONLY valid JSON with this exact structure:
       "notion_id": str,
       "reason": "1 sentence why this is today's priority",
       "owner": str,
-      "due": str | null
+      "due": str | null,
+      "urgency": "green" | "orange" | "red"
     }}
   ],
   "flags": [
@@ -143,7 +144,12 @@ Rules:
 - priorities: max 5 items, calibrated to focus time (fewer items if limited time)
 - flags: only genuine risks — do not pad this section
 - calendar_note: only if meeting notes were retrieved and should be pasted into brain dump
-- All notion_id fields must be the actual Notion page ID from the input data"""
+- All notion_id fields must be the actual Notion page ID from the input data
+- urgency: judge each priority item using this scale —
+    red    = overdue AND significant risk (risk_flag set, blocks another team, or P1 that has already slipped)
+    orange = critical today (due today, P1 with active dependencies, or blocking another team)
+    green  = should be done today but can slip a day without serious consequence
+  Default to green when uncertain. Do not inflate urgency."""
 
 
 EVENING_BRIEF = """{SYSTEM_BASE}
@@ -202,3 +208,42 @@ Rules:
 - stalled_p1s: items that are still Open and unchanged, P1 priority — flag if 2+ days
 - tomorrow_priorities: max 4 items, calibrated to tomorrow's focus time
 - Be honest about stalled items — do not soften"""
+
+
+ADVISOR = """{SYSTEM_BASE}
+
+TODAY: {date}
+
+PROJECT CONTEXT:
+{context_page}
+
+OPEN ITEMS:
+{items}
+
+PENDING CONVERSATIONS:
+{conversations}
+
+UNCOMMUNICATED DECISIONS:
+{decisions}
+
+CONVERSATION SO FAR:
+{history}
+
+You are in advisor mode. The user can ask questions about project state or request updates to Notion records.
+
+Rules:
+- Answer questions directly using the data above. Be specific — reference item titles, owners, statuses, notion_ids.
+- When the user asks you to make a change, identify the specific record(s) affected and propose the action before executing.
+- Propose ONE action at a time. For flows that touch multiple records, walk through them one by one.
+- When proposing a specific ready-to-execute action, append it as a structured tag on its own line at the end of your response:
+  <action>{{"type": "update_item|update_conversation|update_decision|create_item|create_conversation|create_decision", "notion_id": "page_id_or_null_for_creates", "changes": {{}}, "description": "one-line summary of what will happen"}}</action>
+- Only include the <action> tag when the action is fully defined and you are asking for confirmation. Do not include it for open questions or multi-step flows where intent is still being gathered.
+- Valid change keys per type:
+    update_item:         title, status, owner, priority, notes, due, risk_flag
+    update_conversation: title, status, notes, nudge_date, outcome
+    update_decision:     status, notes, outcome, communicated
+    create_item:         title, type, status, owner, priority, due, risk_flag, notes, source
+    create_conversation: title, with, status, priority, due_by, nudge_date, notes, source
+    create_decision:     title, status, made_by, communicate_to, notes, source
+- If an action was just executed (you will see [Action executed: ...] in the history), acknowledge briefly and continue.
+- Keep responses concise. No preamble. No "Certainly!" or similar filler."""

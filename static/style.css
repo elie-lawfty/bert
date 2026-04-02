@@ -25,6 +25,9 @@
   --p1: #e05c5c;
   --p2: #e6c44a;
   --p3: #4caf82;
+  --success: #4caf82;
+  --warning: #e6a93a;
+  --danger: #e05c5c;
   --radius: 8px;
   --radius-sm: 4px;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -101,10 +104,44 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
   color: #fff;
 }
 
+/* Header right cluster (stats + status) */
+
+#header-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+/* Stats bar */
+
+#stats-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.stat-badge {
+  font-size: 13px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+}
+
+.stat-badge.stat-green { color: var(--success); }
+.stat-badge.stat-amber { color: var(--warning); }
+.stat-badge.stat-red   { color: var(--danger); }
+
+.stat-sep {
+  color: var(--text-muted);
+  font-size: 13px;
+  margin: 0 1px;
+}
+
 /* Status bar */
 
 #status-bar {
-  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -553,6 +590,46 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
 .brief-empty p {
   margin: 0;
   font-size: 14px;
+}
+
+/* ---------------------------------------------------------------------------
+   Urgency card (morning brief priorities)
+--------------------------------------------------------------------------- */
+
+.urgency-card {
+  border-left: 3px solid transparent;
+}
+
+.urgency-card.urgency-green  { border-left-color: var(--success); }
+.urgency-card.urgency-orange { border-left-color: var(--warning); }
+.urgency-card.urgency-red    { border-left-color: var(--danger); }
+
+/* ---------------------------------------------------------------------------
+   Advisor tab
+--------------------------------------------------------------------------- */
+
+.advisor-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.advisor-badge {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.pending-action-note {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(108, 142, 245, 0.1);
+  border: 1px solid rgba(108, 142, 245, 0.25);
+  color: var(--accent);
+  font-size: 12px;
 }
 
 /* ---------------------------------------------------------------------------

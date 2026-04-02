@@ -15,10 +15,16 @@
     <div class="tabs">
       <button class="tab-btn" data-tab="morning">Morning</button>
       <button class="tab-btn" data-tab="brain-dump">Brain Dump</button>
+      <button class="tab-btn" data-tab="advisor">Advisor</button>
       <button class="tab-btn" data-tab="evening">Evening</button>
     </div>
-    <div id="status-bar">
-      <!-- Populated by app.js loadStatus() -->
+    <div id="header-right">
+      <div id="stats-bar" onclick="loadStats()" title="Click to refresh">
+        <!-- Populated by app.js loadStats() -->
+      </div>
+      <div id="status-bar">
+        <!-- Populated by app.js loadStatus() -->
+      </div>
     </div>
   </div>
 
@@ -66,6 +72,27 @@
         </div>
         <div id="waiting-items">
           <!-- Populated by app.js loadWaitingItems() -->
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Advisor tab -->
+    <div class="tab-panel" id="advisor-panel">
+
+      <div class="advisor-toolbar">
+        <span id="advisor-context-badge" class="advisor-badge">—</span>
+        <button class="btn btn-ghost btn-sm" id="advisor-new-session-btn">New session</button>
+      </div>
+
+      <div class="chat-container">
+        <div class="chat-thread" id="advisor-thread"></div>
+        <div class="chat-input-row">
+          <textarea
+            id="advisor-input"
+            placeholder="Ask about the project, or say what needs to change. Press Cmd+Enter to send."
+          ></textarea>
+          <button class="btn btn-primary" id="advisor-send-btn">Send</button>
         </div>
       </div>
 

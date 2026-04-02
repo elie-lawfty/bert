@@ -35,6 +35,7 @@ import calendar_client
 import basecamp_client
 import orchestrator
 import scheduler
+import advisor
 
 _log_format = "%(asctime)s %(levelname)s %(name)s — %(message)s"
 _file_handler = logging.FileHandler("vtpm.log")
@@ -272,6 +273,107 @@ def api_calendar_today():
         return jsonify(events)
     except Exception as exc:
         logger.error("/api/calendar/today failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+# ---------------------------------------------------------------------------
+# Stats
+# ---------------------------------------------------------------------------
+
+@app.route("/api/stats")
+def api_stats():
+    """
+    Return item counts with urgency and bandwidth color coding for the header.
+
+    Response:
+      {
+        "attention_count": int,   # P1 or overdue items
+        "attention_color": "green"|"amber"|"red",
+        "total_count":     int,   # all open items
+        "bandwidth_color": "green"|"amber"|"red"
+      }
+    """
+    try:
+        items = notion_client.get_open_items()
+        today = date.today()
+        today_str = today.isoformat()
+        in_three_days = (today + timedelta(days=3)).isoformat()
+
+        attention_items = []
+        any_p1_overdue = False
+        any_p1 = False
+        any_approaching = False
+
+        for item in items:
+            priority = item.get("priority", "")
+            due = item.get("due")
+            is_p1 = priority == "P1"
+            is_overdue = bool(due and due < today_str)
+            is_approaching = bool(due and today_str <= due <= in_three_days)
+
+            if is_p1 or is_overdue:
+                attention_items.append(item)
+
+            if is_p1 and is_overdue:
+                any_p1_overdue = True
+            if is_p1:
+                any_p1 = True
+            if is_approaching:
+                any_approaching = True
+
+        if any_p1_overdue:
+            attention_color = "red"
+        elif any_p1 or any_approaching:
+            attention_color = "amber"
+        else:
+            attention_color = "green"
+
+        total = len(items)
+        if total >= 18:
+            bandwidth_color = "red"
+        elif total >= 9:
+            bandwidth_color = "amber"
+        else:
+            bandwidth_color = "green"
+
+        return jsonify({
+            "attention_count": len(attention_items),
+            "attention_color": attention_color,
+            "total_count": total,
+            "bandwidth_color": bandwidth_color,
+        })
+    except Exception as exc:
+        logger.error("/api/stats failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+# ---------------------------------------------------------------------------
+# Advisor
+# ---------------------------------------------------------------------------
+
+@app.route("/api/advisor/session", methods=["POST"])
+def api_advisor_session():
+    """Start a new Advisor session — fetches fresh Notion data."""
+    try:
+        result = advisor.start_session()
+        return jsonify(result)
+    except Exception as exc:
+        logger.error("/api/advisor/session failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/advisor/message", methods=["POST"])
+def api_advisor_message():
+    """Send a message to the Advisor. Body: { message: str }"""
+    body = request.get_json(force=True, silent=True) or {}
+    message = body.get("message", "").strip()
+    if not message:
+        return jsonify({"error": "message is required"}), 400
+    try:
+        result = advisor.send_message(message)
+        return jsonify(result)
+    except Exception as exc:
+        logger.error("/api/advisor/message failed: %s", exc)
         return jsonify({"error": str(exc)}), 500
 
 

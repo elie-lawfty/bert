@@ -91,6 +91,7 @@ function activateTab(tabName) {
   if (tabName === "morning") loadMorningBrief(false);
   if (tabName === "evening") loadEveningBrief(false);
   if (tabName === "brain-dump") loadWaitingItems();
+  if (tabName === "advisor" && !advisorState.sessionLoaded) initAdvisorSession();
 }
 
 function autoSelectTab() {
@@ -197,8 +198,11 @@ function renderMorningBrief(brief) {
         </div>
     `;
     for (const item of brief.priorities) {
+      const urgencyClass = item.urgency === "red" ? "urgency-red"
+                         : item.urgency === "orange" ? "urgency-orange"
+                         : "urgency-green";
       html += `
-        <div class="card" id="item-card-${item.notion_id}">
+        <div class="card urgency-card ${urgencyClass}" id="item-card-${item.notion_id}">
           <div class="card-title">${escapeHtml(item.title)}</div>
           <div class="card-meta">
             <span>${escapeHtml(item.owner || "")}</span>
@@ -584,6 +588,24 @@ async function markNudgeSent(id) {
 }
 
 // ---------------------------------------------------------------------------
+// Header stats
+// ---------------------------------------------------------------------------
+
+async function loadStats() {
+  try {
+    const s = await api("/api/stats");
+    const bar = document.getElementById("stats-bar");
+    bar.innerHTML = `
+      <span class="stat-badge stat-${s.attention_color}" title="Items needing attention">${s.attention_count}</span>
+      <span class="stat-sep">/</span>
+      <span class="stat-badge stat-${s.bandwidth_color}" title="Total open items">${s.total_count}</span>
+    `;
+  } catch {
+    // best-effort
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Integration status
 // ---------------------------------------------------------------------------
 
@@ -599,6 +621,93 @@ async function loadStatus() {
   } catch {
     // status check is best-effort
   }
+}
+
+// ---------------------------------------------------------------------------
+// Advisor
+// ---------------------------------------------------------------------------
+
+const advisorState = {
+  sessionLoaded: false,
+};
+
+async function initAdvisorSession() {
+  const badge = document.getElementById("advisor-context-badge");
+  const thread = document.getElementById("advisor-thread");
+  badge.textContent = "Loading context…";
+  thread.innerHTML = "";
+  advisorState.sessionLoaded = false;
+
+  try {
+    const result = await api("/api/advisor/session", { method: "POST" });
+    const c = result.counts;
+    badge.textContent = `${c.items} items · ${c.conversations} conversations · ${c.decisions} decisions`;
+    advisorState.sessionLoaded = true;
+  } catch (err) {
+    badge.textContent = "Failed to load context";
+  }
+}
+
+function appendAdvisorMessage(role, content, pendingAction = null) {
+  const thread = document.getElementById("advisor-thread");
+  const div = document.createElement("div");
+  div.className = `chat-message ${role}`;
+  div.textContent = content;
+
+  if (pendingAction) {
+    const note = document.createElement("div");
+    note.className = "pending-action-note";
+    note.textContent = `Pending: ${pendingAction}`;
+    div.appendChild(note);
+  }
+
+  thread.appendChild(div);
+  thread.scrollTop = thread.scrollHeight;
+}
+
+async function sendAdvisorMessage() {
+  const input = document.getElementById("advisor-input");
+  const content = input.value.trim();
+  if (!content) return;
+
+  input.value = "";
+  input.style.height = "auto";
+  appendAdvisorMessage("user", content);
+
+  const thread = document.getElementById("advisor-thread");
+  const typingDiv = document.createElement("div");
+  typingDiv.className = "chat-message assistant";
+  typingDiv.id = "advisor-typing";
+  typingDiv.textContent = "…";
+  thread.appendChild(typingDiv);
+  thread.scrollTop = thread.scrollHeight;
+
+  try {
+    const result = await api("/api/advisor/message", {
+      method: "POST",
+      body: JSON.stringify({ message: content }),
+    });
+    typingDiv.remove();
+    appendAdvisorMessage("assistant", result.message, result.pending_action);
+  } catch (err) {
+    typingDiv.remove();
+    appendAdvisorMessage("assistant", `Error: ${err.message}`);
+  }
+
+}
+
+function initAdvisorInput() {
+  const input = document.getElementById("advisor-input");
+  input.addEventListener("input", () => {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 160) + "px";
+  });
+  input.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      sendAdvisorMessage();
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -634,18 +743,21 @@ document.addEventListener("DOMContentLoaded", () => {
     pill.addEventListener("click", () => setInputType(pill.dataset.type));
   });
 
-  // Send button
+  // Brain dump send + new session
   document.getElementById("send-btn").addEventListener("click", sendMessage);
-
-  // New session button
   document.getElementById("new-session-btn").addEventListener("click", newSession);
-
   initChatInput();
 
-  // Load integration status
+  // Advisor send + new session
+  document.getElementById("advisor-send-btn").addEventListener("click", sendAdvisorMessage);
+  document.getElementById("advisor-new-session-btn").addEventListener("click", initAdvisorSession);
+  initAdvisorInput();
+
+  // Load header stats and integration status
+  loadStats();
   loadStatus();
 
-  // Auto-select tab based on time of day
+  // Auto-select tab
   activateTab(autoSelectTab());
 
   // Set first input type pill as active
