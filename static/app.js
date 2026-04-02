@@ -462,23 +462,39 @@ function setInputType(type) {
   });
 }
 
+const ENTITY_LABELS = { item: "Item", decision: "Decision", conversation: "Conversation" };
+
 function appendMessage(role, content, filedSummary = null) {
   const thread = document.getElementById("chat-thread");
   const div = document.createElement("div");
   div.className = `chat-message ${role}`;
-  div.textContent = content;
 
   if (filedSummary && filedSummary.length > 0) {
+    // Show only the count header as text — the styled summary renders the detail
+    const newItems = filedSummary.filter(f => !f.skipped);
+    const skipped  = filedSummary.filter(f => f.skipped);
+    const counts = {};
+    newItems.forEach(f => { counts[f.entity] = (counts[f.entity] || 0) + 1; });
+    const countStr = Object.entries(counts).map(([k, v]) => `${v} ${k}(s)`).join(", ");
+
     const summary = document.createElement("div");
     summary.className = "filed-summary";
-    const counts = {};
-    filedSummary.forEach(f => { counts[f.entity] = (counts[f.entity] || 0) + 1; });
-    const countStr = Object.entries(counts).map(([k, v]) => `${v} ${k}(s)`).join(", ");
-    summary.innerHTML = `
-      <div class="filed-title">✓ Filed ${escapeHtml(countStr)}</div>
-      <ul>${filedSummary.map(f => `<li>${escapeHtml(f.title)}</li>`).join("")}</ul>
-    `;
+
+    let inner = `<div class="filed-title">✓ Filed ${escapeHtml(countStr)}</div>`;
+    inner += `<ul>${newItems.map(f => `
+      <li>
+        <span class="filed-entity-badge filed-entity-${escapeHtml(f.entity)}">${escapeHtml(ENTITY_LABELS[f.entity] || f.entity)}</span>
+        ${escapeHtml(f.title)}
+      </li>`).join("")}</ul>`;
+
+    if (skipped.length > 0) {
+      inner += `<div class="filed-skipped">Already in Notion (${skipped.length} skipped)</div>`;
+    }
+
+    summary.innerHTML = inner;
     div.appendChild(summary);
+  } else {
+    div.textContent = content;
   }
 
   thread.appendChild(div);
@@ -685,7 +701,11 @@ function appendAdvisorMessage(role, content, pendingAction = null) {
   const thread = document.getElementById("advisor-thread");
   const div = document.createElement("div");
   div.className = `chat-message ${role}`;
-  div.textContent = content;
+  if (role === "assistant" && typeof marked !== "undefined") {
+    div.innerHTML = marked.parse(content, { breaks: true });
+  } else {
+    div.textContent = content;
+  }
 
   if (pendingAction) {
     const note = document.createElement("div");
