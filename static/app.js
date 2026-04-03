@@ -187,102 +187,72 @@ function renderMorningBrief(brief) {
     html += `<div class="warning-banner">⚠ Limited focus time today — consider deferring P2 items</div>`;
   }
 
+  // Meeting prep
   if (brief.meeting_prep?.length) {
-    html += `
-      <div class="section">
-        <div class="section-header">
-          <span class="section-title">Meeting prep</span>
-          <span class="section-count">${brief.meeting_prep.length}</span>
-        </div>
-    `;
+    html += `<div class="list"><div class="list-header"><span class="list-header-title">Meeting prep</span><span class="list-header-count">${brief.meeting_prep.length}</span></div><div class="list-body">`;
     for (const m of brief.meeting_prep) {
-      const bullets = (m.notes || "").split("• ").filter(Boolean).map(b =>
-        `<li>${escapeHtml(b.trim())}</li>`
-      ).join("");
+      const attendees = (m.attendees || []).map(escapeHtml).join(" · ");
+      const bullets = (m.notes || "").split("• ").filter(Boolean).map(b => `• ${b.trim()}`).join("  ");
       html += `
-        <div class="card" style="border-left:3px solid var(--accent)">
-          <div class="card-title">${escapeHtml(m.meeting)}</div>
-          <div class="card-meta">
-            <span>${escapeHtml(m.time || "")}</span>
-            ${m.attendees?.length ? `<span>with ${m.attendees.map(escapeHtml).join(", ")}</span>` : ""}
-          </div>
-          ${bullets ? `<ul class="meeting-prep-notes">${bullets}</ul>` : `<div class="card-notes">${escapeHtml(m.notes || "")}</div>`}
-        </div>
-      `;
+        <div class="list-row">
+          <span class="badge badge-mtg">MTG</span>
+          <span class="row-title">${escapeHtml(m.meeting)}</span>
+          <span class="row-chip">${attendees}</span>
+          <span class="row-date row-date-soon">${escapeHtml(m.time || "")}</span>
+          <div class="row-actions"></div>
+          ${bullets ? `<div class="row-note">${escapeHtml(bullets)}</div>` : ""}
+        </div>`;
     }
-    html += `</div>`;
+    html += `</div></div>`;
   }
 
   // Today's priorities
   if (brief.priorities?.length) {
-    html += `
-      <div class="section">
-        <div class="section-header">
-          <span class="section-title">Today's priorities</span>
-          <span class="section-count">${brief.priorities.length}</span>
-        </div>
-    `;
+    html += `<div class="list"><div class="list-header"><span class="list-header-title">Today's priorities</span><span class="list-header-count">${brief.priorities.length}</span></div><div class="list-body">`;
     for (const item of brief.priorities) {
-      const urgencyClass = item.urgency === "red" ? "urgency-red"
-                         : item.urgency === "orange" ? "urgency-orange"
-                         : "urgency-green";
+      const rowCls = item.urgency === "red" ? "row-overdue" : item.urgency === "orange" ? "row-today" : "";
+      const dateCls = item.urgency === "red" ? "row-date-overdue" : item.urgency === "orange" ? "row-date-today" : "row-date-soon";
+      const dueTxt = item.due ? fmtDate(item.due) : "";
       html += `
-        <div class="card urgency-card ${urgencyClass}" id="item-card-${item.notion_id}">
-          <div class="card-title">${escapeHtml(item.title)}</div>
-          <div class="card-meta">
-            <span>${escapeHtml(item.owner || "")}</span>
-            ${item.due ? `<span>Due ${fmtDate(item.due)}</span>` : ""}
-          </div>
-          <div class="card-notes">${escapeHtml(item.reason)}</div>
-          <div class="card-actions">
-            <select class="status-select" onchange="updateItemStatus('${item.notion_id}', this.value)">
-              <option>Open</option>
-              <option>In Progress</option>
-              <option>Done</option>
-              <option>Deferred</option>
-              <option>Waiting</option>
-            </select>
+        <div class="list-row ${rowCls}" id="item-row-${escapeHtml(item.notion_id)}">
+          <span class="badge badge-item">ITEM</span>
+          <span class="row-title">${escapeHtml(item.title)}</span>
+          <span class="row-chip">${escapeHtml(item.owner || "")}</span>
+          <span class="row-date ${dateCls}">${dueTxt}</span>
+          <div class="row-actions">
+            <button class="btn btn-ghost btn-sm" onclick="markItemDone('${escapeHtml(item.notion_id)}')">Done</button>
             ${advisorBtn(`Re: "${item.title}": `)}
           </div>
-        </div>
-      `;
+          ${item.reason ? `<div class="row-note">${escapeHtml(item.reason)}</div>` : ""}
+        </div>`;
     }
-    html += `</div>`;
+    html += `</div></div>`;
   }
 
   // Flags
   if (brief.flags?.length) {
-    html += `
-      <div class="section">
-        <div class="section-header">
-          <span class="section-title">Flags requiring attention</span>
-          <span class="section-count">${brief.flags.length}</span>
-        </div>
-    `;
+    html += `<div class="list"><div class="list-header"><span class="list-header-title">Flags requiring attention</span><span class="list-header-count">${brief.flags.length}</span></div><div class="list-body">`;
     for (const flag of brief.flags) {
+      const rowCls = (flag.type === "approaching_deadline" || flag.type === "stalled_conversation") ? "row-today" : "row-overdue";
+      const note = [flag.detail, flag.blocks ? `Blocking: ${flag.blocks}` : ""].filter(Boolean).join(" · ");
       html += `
-        <div class="card flag-card ${escapeHtml(flag.type || "")}">
-          <div class="card-title">${escapeHtml(flag.title)}</div>
-          <div class="card-notes">${escapeHtml(flag.detail)}</div>
-          ${flag.blocks ? `<div class="card-meta" style="margin-top:6px">Blocking: ${escapeHtml(flag.blocks)}</div>` : ""}
-          <div class="card-actions">${advisorBtn(`Re: "${flag.title}": `)}</div>
-        </div>
-      `;
+        <div class="list-row ${rowCls}">
+          <span class="badge badge-risk">RISK</span>
+          <span class="row-title">${escapeHtml(flag.title)}</span>
+          <span class="row-chip"></span>
+          <span class="row-date"></span>
+          <div class="row-actions">${advisorBtn(`Re: "${flag.title}": `)}</div>
+          ${note ? `<div class="row-note">${escapeHtml(note)}</div>` : ""}
+        </div>`;
     }
-    html += `</div>`;
+    html += `</div></div>`;
   }
 
   // Uncommunicated decisions
   if (brief.uncommunicated_decisions?.length) {
-    html += `
-      <div class="section">
-        <div class="section-header">
-          <span class="section-title">Uncommunicated decisions</span>
-          <span class="section-count">${brief.uncommunicated_decisions.length}</span>
-        </div>
-    `;
-    for (const d of brief.uncommunicated_decisions) html += renderDecisionCard(d);
-    html += `</div>`;
+    html += `<div class="list"><div class="list-header"><span class="list-header-title">Uncommunicated decisions</span><span class="list-header-count">${brief.uncommunicated_decisions.length}</span></div><div class="list-body">`;
+    for (const d of brief.uncommunicated_decisions) html += renderDecisionRow(d);
+    html += `</div></div>`;
   }
 
   panel.innerHTML = html;
@@ -333,110 +303,90 @@ function renderEveningBrief(brief) {
 
   // What moved today
   if (brief.moved_today?.length) {
-    html += `
-      <div class="section">
-        <div class="section-header">
-          <span class="section-title">What moved today</span>
-          <span class="section-count">${brief.moved_today.length}</span>
-        </div>
-    `;
+    html += `<div class="list"><div class="list-header"><span class="list-header-title">What moved today</span><span class="list-header-count">${brief.moved_today.length}</span></div><div class="list-body">`;
     for (const m of brief.moved_today) {
       html += `
-        <div class="card">
-          <div class="card-title">${escapeHtml(m.title)}</div>
-          <div class="card-meta">
-            <span class="badge badge-neutral">${escapeHtml(m.from_status)}</span>
-            → <span class="badge badge-neutral">${escapeHtml(m.to_status)}</span>
-          </div>
-        </div>
-      `;
+        <div class="list-row">
+          <span></span>
+          <span class="row-title">${escapeHtml(m.title)}</span>
+          <span class="row-chip">${escapeHtml(m.from_status)}</span>
+          <span class="row-date row-date-normal">→ ${escapeHtml(m.to_status)}</span>
+          <span></span>
+        </div>`;
     }
-    html += `</div>`;
+    html += `</div></div>`;
   }
 
   // Stalled P1s
   if (brief.stalled_p1s?.length) {
-    html += `
-      <div class="section">
-        <div class="section-header">
-          <span class="section-title">Stalled P1s</span>
-          <span class="section-count">${brief.stalled_p1s.length}</span>
-        </div>
-    `;
+    html += `<div class="list"><div class="list-header"><span class="list-header-title">Stalled P1s</span><span class="list-header-count">${brief.stalled_p1s.length}</span></div><div class="list-body">`;
     for (const s of brief.stalled_p1s) {
       html += `
-        <div class="card flag-card">
-          <div class="card-title">${escapeHtml(s.title)}</div>
-          <div class="card-meta"><span>${s.days_open} day${s.days_open !== 1 ? "s" : ""} open</span></div>
-          <div class="card-notes">${escapeHtml(s.concern)}</div>
-          <div class="card-actions">${advisorBtn(`Re: "${s.title}": `)}</div>
-        </div>
-      `;
+        <div class="list-row row-overdue">
+          <span class="badge badge-risk">P1</span>
+          <span class="row-title">${escapeHtml(s.title)}</span>
+          <span class="row-chip">${s.days_open}d open</span>
+          <span class="row-date row-date-overdue"></span>
+          <div class="row-actions">${advisorBtn(`Re: "${s.title}": `)}</div>
+          ${s.concern ? `<div class="row-note">${escapeHtml(s.concern)}</div>` : ""}
+        </div>`;
     }
-    html += `</div>`;
+    html += `</div></div>`;
   }
 
   // Nudges needed
   if (brief.nudges_needed?.length) {
-    html += `
-      <div class="section">
-        <div class="section-header">
-          <span class="section-title">Conversations needing nudges</span>
-          <span class="section-count">${brief.nudges_needed.length}</span>
-        </div>
-    `;
+    html += `<div class="list"><div class="list-header"><span class="list-header-title">Conversations needing nudges</span><span class="list-header-count">${brief.nudges_needed.length}</span></div><div class="list-body">`;
     for (const n of brief.nudges_needed) {
       html += `
-        <div class="card" id="conv-card-${n.notion_id}">
-          <div class="card-title">${escapeHtml(n.topic)}</div>
-          <div class="card-meta">
-            <span>With ${escapeHtml(n.with)}</span>
-            <span class="badge badge-risk">Overdue ${n.overdue_by_days}d</span>
-            ${n.blocks ? `<span>Blocking: ${escapeHtml(n.blocks)}</span>` : ""}
-          </div>
-          <div class="card-actions">
-            <button class="btn btn-ghost btn-sm" onclick="markNudgeSent('${n.notion_id}')">Mark nudge sent</button>
+        <div class="list-row row-overdue" id="conv-row-${escapeHtml(n.notion_id)}">
+          <span class="badge badge-conv">CONV</span>
+          <span class="row-title">${escapeHtml(n.topic)}</span>
+          <span class="row-chip">${escapeHtml(n.with)}</span>
+          <span class="row-date row-date-overdue">${n.overdue_by_days}d overdue</span>
+          <div class="row-actions">
+            <button class="btn btn-ghost btn-sm" onclick="markNudgeSent('${escapeHtml(n.notion_id)}')">Mark nudge sent</button>
             ${advisorBtn(`Re: conversation "${n.topic}" with ${n.with}: `)}
           </div>
-        </div>
-      `;
+          ${n.blocks ? `<div class="row-note">Blocking: ${escapeHtml(n.blocks)}</div>` : ""}
+        </div>`;
     }
-    html += `</div>`;
+    html += `</div></div>`;
   }
 
   // Uncommunicated decisions
   if (brief.uncommunicated_decisions?.length) {
-    html += `
-      <div class="section">
-        <div class="section-header">
-          <span class="section-title">Decisions to communicate</span>
-          <span class="section-count">${brief.uncommunicated_decisions.length}</span>
-        </div>
-    `;
-    for (const d of brief.uncommunicated_decisions) html += renderDecisionCard(d);
-    html += `</div>`;
+    html += `<div class="list"><div class="list-header"><span class="list-header-title">Decisions to communicate</span><span class="list-header-count">${brief.uncommunicated_decisions.length}</span></div><div class="list-body">`;
+    for (const d of brief.uncommunicated_decisions) html += renderDecisionRow(d);
+    html += `</div></div>`;
   }
 
   // Tomorrow's plan
   if (brief.tomorrow_priorities?.length || brief.tomorrow_focus_summary) {
-    html += `
-      <div class="section">
-        <div class="section-header">
-          <span class="section-title">Tomorrow's plan</span>
-        </div>
-    `;
+    const tCount = brief.tomorrow_priorities?.length || 0;
+    html += `<div class="list"><div class="list-header"><span class="list-header-title">Tomorrow's plan</span>${tCount ? `<span class="list-header-count">${tCount}</span>` : ""}</div><div class="list-body">`;
     if (brief.tomorrow_focus_summary) {
-      html += `<div class="warning-banner" style="background:rgba(108,142,245,0.08);border-color:rgba(108,142,245,0.25);color:var(--accent)">${escapeHtml(brief.tomorrow_focus_summary)}</div>`;
+      html += `
+        <div class="list-row">
+          <span></span>
+          <span class="row-title" style="color:var(--accent)">${escapeHtml(brief.tomorrow_focus_summary)}</span>
+          <span class="row-chip"></span>
+          <span class="row-date"></span>
+          <span></span>
+        </div>`;
     }
     for (const t of (brief.tomorrow_priorities || [])) {
       html += `
-        <div class="card">
-          <div class="card-title">${escapeHtml(t.title)}</div>
-          <div class="card-notes">${escapeHtml(t.reason)}</div>
-        </div>
-      `;
+        <div class="list-row">
+          <span class="badge badge-item">ITEM</span>
+          <span class="row-title">${escapeHtml(t.title)}</span>
+          <span class="row-chip"></span>
+          <span class="row-date row-date-normal"></span>
+          <span></span>
+          ${t.reason ? `<div class="row-note">${escapeHtml(t.reason)}</div>` : ""}
+        </div>`;
     }
-    html += `</div>`;
+    html += `</div></div>`;
   }
 
   panel.innerHTML = html;
@@ -472,27 +422,30 @@ function formatWeekDay(isoDate) {
   return d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
 }
 
-function renderWeeklyItem(item, showReschedule = true) {
-  const entityClass = `filed-entity-${escapeHtml(item.type)}`;
-  const canReschedule = showReschedule && item.date && item.type !== "decision";
+function renderWeeklyItem(item, urgency = "") {
+  const canReschedule = item.date && item.type !== "decision";
   const safeId = escapeHtml(item.notion_id);
   const safeType = escapeHtml(item.type);
   const safeDate = escapeHtml(item.date || "");
   const today = new Date().toISOString().split("T")[0];
+  const rowCls = urgency === "overdue" ? "row-overdue" : urgency === "today" ? "row-today" : "";
+  const dateCls = urgency === "overdue" ? "row-date-overdue" : urgency === "today" ? "row-date-today" : "row-date-normal";
+  const badgeCls = item.type === "conversation" ? "badge-conv" : item.type === "decision" ? "badge-dec" : "badge-item";
+  const badgeLabel = (ENTITY_LABELS[item.type] || item.type).toUpperCase();
+  const dateDisplay = item.date ? fmtDate(item.date) : "";
 
   return `
-    <div class="weekly-row" id="weekly-row-${safeId}">
-      <div class="weekly-row-main">
-        <span class="filed-entity-badge ${entityClass}">${escapeHtml(ENTITY_LABELS[item.type] || item.type)}</span>
-        <span class="weekly-row-title">${escapeHtml(item.title)}</span>
-        ${item.owner ? `<span class="weekly-row-owner">${escapeHtml(item.owner)}</span>` : ""}
-      </div>
-      <div class="weekly-row-actions">
+    <div class="list-row ${rowCls}" id="weekly-row-${safeId}">
+      <span class="badge ${badgeCls}">${escapeHtml(badgeLabel)}</span>
+      <span class="row-title">${escapeHtml(item.title)}</span>
+      <span class="row-chip">${escapeHtml(item.owner || "")}</span>
+      <span class="row-date ${dateCls}">${dateDisplay}</span>
+      <div class="row-actions">
         ${canReschedule ? `<button class="btn btn-ghost btn-sm" onclick="toggleRescheduleForm('${safeId}')">Reschedule</button>` : ""}
         ${advisorBtn(`Re: "${item.title}": `)}
       </div>
       ${canReschedule ? `
-        <div class="reschedule-form" id="reschedule-form-${safeId}" style="display:none">
+        <div class="row-note reschedule-form" id="reschedule-form-${safeId}" style="display:none">
           <input type="date" id="reschedule-date-${safeId}" value="${safeDate}" min="${today}">
           <input type="text" id="reschedule-reason-${safeId}" placeholder="Reason for rescheduling…">
           <div class="reschedule-form-actions">
@@ -525,27 +478,20 @@ function renderWeeklyReview(review) {
 
   // Needs input — top, emphasized
   if (review.needs_input?.length) {
-    html += `
-      <div class="section weekly-needs-input-section">
-        <div class="section-header">
-          <span class="section-title">⚠ Needs your input</span>
-          <span class="section-count">${review.needs_input.length}</span>
-        </div>
-    `;
+    html += `<div class="list"><div class="list-header list-header-danger"><span class="list-header-title">⚠ Needs your input</span><span class="list-header-count">${review.needs_input.length}</span></div><div class="list-body">`;
     for (const item of review.needs_input) {
-      const entityClass = `filed-entity-${escapeHtml(item.type)}`;
+      const badgeCls = item.type === "conversation" ? "badge-conv" : item.type === "decision" ? "badge-dec" : "badge-item";
       html += `
-        <div class="weekly-needs-input-row" id="weekly-row-${escapeHtml(item.notion_id)}">
-          <div class="weekly-row-main">
-            <span class="filed-entity-badge ${entityClass}">${escapeHtml(ENTITY_LABELS[item.type] || item.type)}</span>
-            <span class="weekly-row-title">${escapeHtml(item.title)}</span>
-          </div>
-          <div class="weekly-needs-reason">${escapeHtml(item.reason)}</div>
-          <div class="weekly-row-actions">${advisorBtn(`Re: "${item.title}": `)}</div>
-        </div>
-      `;
+        <div class="list-row row-today" id="weekly-row-${escapeHtml(item.notion_id)}">
+          <span class="badge ${badgeCls}">${escapeHtml((ENTITY_LABELS[item.type] || item.type).toUpperCase())}</span>
+          <span class="row-title">${escapeHtml(item.title)}</span>
+          <span class="row-chip"></span>
+          <span class="row-date"></span>
+          <div class="row-actions">${advisorBtn(`Re: "${item.title}": `)}</div>
+          ${item.reason ? `<div class="row-note">${escapeHtml(item.reason)}</div>` : ""}
+        </div>`;
     }
-    html += `</div>`;
+    html += `</div></div>`;
   }
 
   // Split coming_up into overdue vs upcoming
@@ -555,48 +501,32 @@ function renderWeeklyReview(review) {
 
   // Overdue
   if (overdueItems.length) {
-    html += `
-      <div class="section weekly-overdue-section">
-        <div class="section-header">
-          <span class="section-title">⚠ Overdue</span>
-          <span class="section-count">${overdueItems.length}</span>
-        </div>
-    `;
+    html += `<div class="list"><div class="list-header list-header-danger"><span class="list-header-title">⚠ Overdue</span><span class="list-header-count">${overdueItems.length}</span></div><div class="list-body">`;
     let lastDay = null;
     for (const item of overdueItems) {
-      const dayKey = item.date || "";
-      if (dayKey !== lastDay) {
-        if (lastDay !== null) html += `<div class="week-day-gap"></div>`;
-        html += `<div class="week-day-header">${escapeHtml(formatWeekDay(dayKey))}</div>`;
-        lastDay = dayKey;
+      if (item.date !== lastDay) {
+        html += `<div class="list-day-header">${escapeHtml(formatWeekDay(item.date || ""))}</div>`;
+        lastDay = item.date;
       }
-      html += renderWeeklyItem(item);
+      html += renderWeeklyItem(item, "overdue");
     }
-    html += `</div>`;
+    html += `</div></div>`;
   }
 
   // Coming up — grouped by day
   if (upcomingItems.length) {
-    html += `
-      <div class="section">
-        <div class="section-header">
-          <span class="section-title">Coming up — next 14 days</span>
-          <span class="section-count">${upcomingItems.length}</span>
-        </div>
-    `;
+    html += `<div class="list"><div class="list-header"><span class="list-header-title">Coming up — next 14 days</span><span class="list-header-count">${upcomingItems.length}</span></div><div class="list-body">`;
     let lastDay = null;
     for (const item of upcomingItems) {
-      const dayKey = item.date || "";
-      if (dayKey !== lastDay) {
-        if (lastDay !== null) html += `<div class="week-day-gap"></div>`;
-        html += `<div class="week-day-header">${escapeHtml(formatWeekDay(dayKey))}</div>`;
-        lastDay = dayKey;
+      if (item.date !== lastDay) {
+        html += `<div class="list-day-header">${escapeHtml(formatWeekDay(item.date || ""))}</div>`;
+        lastDay = item.date;
       }
       html += renderWeeklyItem(item);
     }
-    html += `</div>`;
+    html += `</div></div>`;
   } else if (!overdueItems.length) {
-    html += `<div class="section"><div class="empty-state" style="padding:16px">Nothing due in the next 14 days.</div></div>`;
+    html += `<div class="list"><div class="list-header"><span class="list-header-title">Coming up — next 14 days</span></div><div style="padding:16px;color:var(--text-muted);font-size:13px">Nothing due in the next 14 days.</div></div>`;
   }
 
   panel.innerHTML = html;
@@ -946,23 +876,28 @@ async function updateItemStatus(id, status) {
   }
 }
 
-function renderDecisionCard(d) {
+function renderDecisionRow(d) {
+  const id = escapeHtml(d.notion_id);
+  const dateStr = d.date_made ? fmtDate(d.date_made) : "";
+  const recipients = escapeHtml((d.communicate_to || []).join(", "));
   return `
-    <div class="card" id="decision-card-${d.notion_id}">
-      <div class="card-title">${escapeHtml(d.title)}</div>
-      <div class="card-meta">
-        <span>Made ${fmtDate(d.date_made)}</span>
-        <span>→ ${escapeHtml((d.communicate_to || []).join(", "))}</span>
+    <div class="list-row" id="decision-row-${id}">
+      <span class="badge badge-dec">DEC</span>
+      <span class="row-title">${escapeHtml(d.title)}</span>
+      <span class="row-chip">${recipients}</span>
+      <span class="row-date row-date-normal">${dateStr}</span>
+      <div class="row-actions">
+        <button class="btn btn-ghost btn-sm" onclick="toggleDecisionContext('${id}', this)">Context ▾</button>
+        <button class="btn btn-ghost btn-sm" onclick="markDecisionCommunicated('${id}')">Mark communicated</button>
+        <button class="btn btn-ghost btn-sm" onclick="archiveDecision('${id}')">Not needed</button>
       </div>
-      <div class="card-context" id="decision-context-${d.notion_id}" style="display:none"></div>
-      <div class="card-actions">
-        <button class="btn btn-ghost btn-sm" onclick="toggleDecisionContext('${d.notion_id}', this)">Context ▾</button>
-        <button class="btn btn-ghost btn-sm" onclick="markDecisionCommunicated('${d.notion_id}')">Mark communicated</button>
-        <button class="btn btn-ghost btn-sm" onclick="archiveDecision('${d.notion_id}')">Not needed</button>
-      </div>
+      <div class="row-note" id="decision-context-${id}" style="display:none"></div>
     </div>
   `;
 }
+
+// Keep old renderDecisionCard as alias for any external usage
+function renderDecisionCard(d) { return renderDecisionRow(d); }
 
 const _decisionContextCache = {};
 
@@ -990,11 +925,21 @@ async function toggleDecisionContext(id, btn) {
   }
 }
 
+async function markItemDone(id) {
+  try {
+    await api(`/api/item/${id}`, { method: "PATCH", body: JSON.stringify({ status: "Done" }) });
+    const row = document.getElementById(`item-row-${id}`);
+    if (row) row.remove();
+  } catch (err) {
+    alert(`Failed to update: ${err.message}`);
+  }
+}
+
 async function markDecisionCommunicated(id) {
   try {
     await api(`/api/decision/${id}`, { method: "PATCH", body: JSON.stringify({ action: "communicated" }) });
-    const card = document.getElementById(`decision-card-${id}`);
-    if (card) card.remove();
+    const row = document.getElementById(`decision-row-${id}`);
+    if (row) row.remove();
   } catch (err) {
     alert(`Failed to update: ${err.message}`);
   }
@@ -1002,7 +947,7 @@ async function markDecisionCommunicated(id) {
 
 function toggleRescheduleForm(id) {
   const form = document.getElementById(`reschedule-form-${id}`);
-  if (form) form.style.display = form.style.display === "none" ? "block" : "none";
+  if (form) form.style.display = form.style.display === "none" ? "flex" : "none";
 }
 
 async function submitReschedule(id, type, currentDate) {
@@ -1023,8 +968,8 @@ async function submitReschedule(id, type, currentDate) {
 async function archiveDecision(id) {
   try {
     await api(`/api/decision/${id}`, { method: "PATCH", body: JSON.stringify({ action: "archive" }) });
-    const card = document.getElementById(`decision-card-${id}`);
-    if (card) card.remove();
+    const row = document.getElementById(`decision-row-${id}`);
+    if (row) row.remove();
   } catch (err) {
     alert(`Failed to update: ${err.message}`);
   }
@@ -1036,8 +981,8 @@ async function markNudgeSent(id) {
       method: "PATCH",
       body: JSON.stringify({ action: "nudge" }),
     });
-    const card = document.getElementById(`conv-card-${id}`);
-    if (card) card.remove();
+    const row = document.getElementById(`conv-row-${id}`);
+    if (row) row.remove();
   } catch (err) {
     alert(`Failed to update: ${err.message}`);
   }
