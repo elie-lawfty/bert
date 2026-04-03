@@ -301,12 +301,56 @@ def api_update_conversation(conv_id: str):
 
 @app.route("/api/decision/<decision_id>", methods=["PATCH"])
 def api_update_decision(decision_id: str):
-    """Mark a decision as communicated."""
+    """
+    Update a decision.
+
+    Expected JSON body: { "action": "communicated" | "archive" }
+    - communicated: sets Communicated = True
+    - archive:      sets Status = Archived
+    """
+    body = request.get_json(force=True, silent=True) or {}
+    action = body.get("action", "communicated")
     try:
-        notion_client.mark_decision_communicated(decision_id)
+        if action == "archive":
+            notion_client.update_decision(decision_id, {"status": "Archived"})
+        else:
+            notion_client.mark_decision_communicated(decision_id)
         return jsonify({"ok": True})
     except Exception as exc:
         logger.error("/api/decision/%s PATCH failed: %s", decision_id, exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/decision/<decision_id>/context")
+def api_decision_context(decision_id: str):
+    """
+    Return a Claude-generated inline context summary for a decision card.
+
+    Fetches the full decision record from Notion, then asks Claude to explain
+    what was decided, why the recipients need to know, and how to communicate it.
+    """
+    try:
+        decision = notion_client.get_decision(decision_id)
+        context_page = notion_client.get_context_page()
+        import json as _json
+        from datetime import datetime as _dt
+        prompt_text = prompts.DECISION_CONTEXT.format(
+            SYSTEM_BASE=prompts.SYSTEM_BASE,
+            date=_dt.now().strftime("%Y-%m-%d"),
+            context_page=context_page,
+            decision=_json.dumps(decision, indent=2, default=str),
+        )
+        import anthropic as _anthropic
+        client = _anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+        response = client.messages.create(
+            model="claude-opus-4-6",
+            max_tokens=512,
+            system=prompts.SYSTEM_BASE,
+            messages=[{"role": "user", "content": prompt_text}],
+        )
+        return jsonify({"context": response.content[0].text.strip()})
+    except Exception as exc:
+        logger.error("/api/decision/%s/context failed: %s", decision_id, exc)
         return jsonify({"error": str(exc)}), 500
 
 

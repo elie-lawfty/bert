@@ -341,6 +341,12 @@ def get_recent_decisions(days: int = 7) -> list[dict]:
     return [_parse_decision_page(p) for p in pages]
 
 
+def get_decision(page_id: str) -> dict:
+    """Fetch a single Decisions DB page by ID and return it as a flat dict."""
+    page = _get(f"pages/{page_id}")
+    return _parse_decision_page(page)
+
+
 def get_uncommunicated_decisions() -> list[dict]:
     """
     Return Decisions DB entries where Communicated = False and Status = Made.

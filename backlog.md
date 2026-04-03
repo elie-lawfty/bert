@@ -6,9 +6,9 @@ Items are roughly ordered by priority within each section.
 
 ## v1.3 scope
 
-- Brain dump staging review
-- DRY_RUN mode
-- Project Memory page + Advisor "remember" command
+- ~~Brain dump staging review~~ ✓
+- ~~DRY_RUN mode~~ ✓
+- ~~Project Memory page + Advisor "remember" command~~ ✓
 - Uncommunicated decisions UX improvements
 
 ---

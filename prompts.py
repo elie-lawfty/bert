@@ -276,6 +276,26 @@ Rules:
 - Keep responses concise. No preamble. No "Certainly!" or similar filler."""
 
 
+DECISION_CONTEXT = """{SYSTEM_BASE}
+
+TODAY: {date}
+
+PROJECT CONTEXT:
+{context_page}
+
+DECISION:
+{decision}
+
+The user wants a quick inline summary of this decision to help them decide how and whether to communicate it.
+
+Write 3–4 sentences covering:
+1. What was decided and why (based on the title, context, and outcome fields)
+2. Why the listed recipients need to know — what it changes or affects for them specifically
+3. A suggested communication approach (e.g. quick Slack message, 1:1, group email, mention in next standup)
+
+Be specific and direct. Use the stakeholder context you know. Plain prose, no bullet points."""
+
+
 WEEKLY_REVIEW = """{SYSTEM_BASE}
 
 TODAY: {date}

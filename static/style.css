@@ -292,6 +292,15 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
   line-height: 1.4;
 }
 
+.card-context {
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
 .card-actions {
   margin-top: 10px;
   display: flex;

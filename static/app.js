@@ -281,20 +281,7 @@ function renderMorningBrief(brief) {
           <span class="section-count">${brief.uncommunicated_decisions.length}</span>
         </div>
     `;
-    for (const d of brief.uncommunicated_decisions) {
-      html += `
-        <div class="card" id="decision-card-${d.notion_id}">
-          <div class="card-title">${escapeHtml(d.title)}</div>
-          <div class="card-meta">
-            <span>Made ${fmtDate(d.date_made)}</span>
-            <span>→ ${escapeHtml((d.communicate_to || []).join(", "))}</span>
-          </div>
-          <div class="card-actions">
-            <button class="btn btn-ghost btn-sm" onclick="markDecisionCommunicated('${d.notion_id}')">Mark communicated</button>
-          </div>
-        </div>
-      `;
-    }
+    for (const d of brief.uncommunicated_decisions) html += renderDecisionCard(d);
     html += `</div>`;
   }
 
@@ -426,20 +413,7 @@ function renderEveningBrief(brief) {
           <span class="section-count">${brief.uncommunicated_decisions.length}</span>
         </div>
     `;
-    for (const d of brief.uncommunicated_decisions) {
-      html += `
-        <div class="card" id="decision-card-${d.notion_id}">
-          <div class="card-title">${escapeHtml(d.title)}</div>
-          <div class="card-meta">
-            <span>Made ${fmtDate(d.date_made)}</span>
-            <span>→ ${escapeHtml((d.communicate_to || []).join(", "))}</span>
-          </div>
-          <div class="card-actions">
-            <button class="btn btn-ghost btn-sm" onclick="markDecisionCommunicated('${d.notion_id}')">Mark communicated</button>
-          </div>
-        </div>
-      `;
-    }
+    for (const d of brief.uncommunicated_decisions) html += renderDecisionCard(d);
     html += `</div>`;
   }
 
@@ -907,9 +881,63 @@ async function updateItemStatus(id, status) {
   }
 }
 
+function renderDecisionCard(d) {
+  return `
+    <div class="card" id="decision-card-${d.notion_id}">
+      <div class="card-title">${escapeHtml(d.title)}</div>
+      <div class="card-meta">
+        <span>Made ${fmtDate(d.date_made)}</span>
+        <span>→ ${escapeHtml((d.communicate_to || []).join(", "))}</span>
+      </div>
+      <div class="card-context" id="decision-context-${d.notion_id}" style="display:none"></div>
+      <div class="card-actions">
+        <button class="btn btn-ghost btn-sm" onclick="toggleDecisionContext('${d.notion_id}', this)">Context ▾</button>
+        <button class="btn btn-ghost btn-sm" onclick="markDecisionCommunicated('${d.notion_id}')">Mark communicated</button>
+        <button class="btn btn-ghost btn-sm" onclick="archiveDecision('${d.notion_id}')">Not needed</button>
+      </div>
+    </div>
+  `;
+}
+
+const _decisionContextCache = {};
+
+async function toggleDecisionContext(id, btn) {
+  const contextEl = document.getElementById(`decision-context-${id}`);
+  if (contextEl.style.display !== "none") {
+    contextEl.style.display = "none";
+    btn.textContent = "Context ▾";
+    return;
+  }
+  contextEl.style.display = "block";
+  btn.textContent = "Context ▴";
+  if (_decisionContextCache[id]) {
+    contextEl.innerHTML = _decisionContextCache[id];
+    return;
+  }
+  contextEl.innerHTML = `<span class="text-muted">Loading…</span>`;
+  try {
+    const result = await api(`/api/decision/${id}/context`);
+    const html = escapeHtml(result.context);
+    _decisionContextCache[id] = html;
+    contextEl.innerHTML = html;
+  } catch (err) {
+    contextEl.innerHTML = `<span class="text-muted">Failed to load context.</span>`;
+  }
+}
+
 async function markDecisionCommunicated(id) {
   try {
-    await api(`/api/decision/${id}`, { method: "PATCH", body: JSON.stringify({}) });
+    await api(`/api/decision/${id}`, { method: "PATCH", body: JSON.stringify({ action: "communicated" }) });
+    const card = document.getElementById(`decision-card-${id}`);
+    if (card) card.remove();
+  } catch (err) {
+    alert(`Failed to update: ${err.message}`);
+  }
+}
+
+async function archiveDecision(id) {
+  try {
+    await api(`/api/decision/${id}`, { method: "PATCH", body: JSON.stringify({ action: "archive" }) });
     const card = document.getElementById(`decision-card-${id}`);
     if (card) card.remove();
   } catch (err) {
