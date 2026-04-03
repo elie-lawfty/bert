@@ -177,12 +177,21 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
 }
 
 #advisor-sidebar {
-  width: 360px;
+  width: 450px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
+  height: 100%;
   border-left: 1px solid var(--border);
   overflow: hidden;
+}
+
+#advisor-sidebar .chat-thread {
+  padding: 16px 14px;
+}
+
+#advisor-sidebar .chat-input-row {
+  padding: 10px 14px 14px;
 }
 
 .advisor-sidebar-header {

@@ -33,6 +33,27 @@ A dedicated tab for end-of-week or start-of-week review. Two sections:
 ### Configurable assistant name ("Bert")
 Replace the hardcoded "Virtual TPM" label throughout the UI with a configurable name read from an env var (`VTPM_NAME`, defaulting to "Virtual TPM"). Desired name: **Bert**. Affects: page title, header `<h1>`, browser tab title, and any references in the system prompt. The system prompt persona could also be lightly adjusted to match — e.g. "You are Bert, a technical project manager assistant…"
 
+### Advisor conversation tabs and history
+Allow multiple named advisor conversations to run in parallel, accessible via tabs within the sidebar. Each session is independent (separate message history, separate Notion context snapshot). A history panel lists past sessions by date/topic so Elie can hop back to a previous conversation without losing context. UX/tab design to be figured out at implementation time — key requirements: switching sessions is instant (no re-fetch), history is browsable, and the active session is always visible.
+
+### Uncommunicated decisions UX improvements
+Two changes to decision cards in Morning/Evening briefs:
+
+1. **Actions**: Replace the single "Mark communicated" button with two: **Mark Communicated** and **Not Needed** (sets a new Notion status, e.g. "Cancelled" or "N/A"). This handles decisions that were logged but later determined not to need communication.
+
+2. **Expand for context**: Add an expand/details button that calls the Advisor (or a dedicated `/api/decision/<id>/context` endpoint) to surface richer context about the decision — when/where/how it was made, who needs to know, what it impacts, whether it should be grouped with other communications. Helps Elie evaluate the right communication approach before marking it done.
+
+### Project Memory page + Advisor "remember" command
+A second Notion page (separate from the existing Project Context page) that acts as vTPM's persistent memory. Structure is human-readable with defined sections:
+
+- **Recurring meetings** — per meeting: attendees, scope, what prep is/isn't relevant
+- **People notes** — per stakeholder: role, communication style, ownership areas, relationship notes
+- **Project assumptions** — things that are true about the project not obvious from item data
+
+vTPM reads this page alongside the context page on every brief generation and in Advisor sessions, giving Claude the lens to produce contextually accurate output (e.g. "don't suggest Renee-focused prep — she has no SF ownership").
+
+**Advisor "remember" command:** When the user says something like "remember that Renee attends check-ins but has no SF tasks", the Advisor writes a structured entry to the memory page via Notion API — same action flow as item updates (propose → confirm). This requires a new `update_memory_page` action type in the Advisor action handler and a new `notion_client.append_memory_entry()` function. The memory page should remain editable directly in Notion for corrections.
+
 ### Activity changelog and History tab
 Track all creates and updates made through vTPM in a local append-only JSONL log (`changelog.jsonl`). Each entry: `{ ts, action, entity, id, title, changes: {field: [old, new]} }`. Supplement with Notion's `last_edited_time` to catch direct Notion edits.
 

@@ -129,6 +129,13 @@ def _parse_event(event: dict) -> dict:
     attachments = event.get("attachments") or []
     has_notes = bool(description.strip()) or bool(attachments)
 
+    # Extract attendees excluding self (Elie)
+    attendees = [
+        a.get("displayName") or a.get("email", "")
+        for a in (event.get("attendees") or [])
+        if not a.get("self") and a.get("responseStatus") != "declined"
+    ]
+
     return {
         "title": event.get("summary", "(No title)"),
         "start": start_str,
@@ -137,6 +144,7 @@ def _parse_event(event: dict) -> dict:
         "all_day": all_day,
         "meeting_id": event.get("id", ""),
         "has_notes": has_notes,
+        "attendees": attendees,
     }
 
 

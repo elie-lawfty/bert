@@ -202,7 +202,10 @@ function renderMorningBrief(brief) {
       html += `
         <div class="card" style="border-left:3px solid var(--accent)">
           <div class="card-title">${escapeHtml(m.meeting)}</div>
-          <div class="card-meta"><span>${escapeHtml(m.time || "")}</span></div>
+          <div class="card-meta">
+            <span>${escapeHtml(m.time || "")}</span>
+            ${m.attendees?.length ? `<span>with ${m.attendees.map(escapeHtml).join(", ")}</span>` : ""}
+          </div>
           ${bullets ? `<ul class="meeting-prep-notes">${bullets}</ul>` : `<div class="card-notes">${escapeHtml(m.notes || "")}</div>`}
         </div>
       `;
@@ -962,7 +965,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initChatInput();
 
   // Advisor send + new session
-  document.getElementById("advisor-send-btn").addEventListener("click", sendAdvisorMessage);
+  document.getElementById("advisor-send-btn").addEventListener("click", () => sendAdvisorMessage());
   document.getElementById("advisor-new-session-btn").addEventListener("click", initAdvisorSession);
   initAdvisorInput();
 

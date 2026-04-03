@@ -64,7 +64,7 @@ If you have enough information, return ONLY a valid JSON array — no preamble, 
   "status": "Open|In Progress|Done|Deferred|Waiting",          // items only — use "Open" as default
   "status": "Made|Needs input|Deferred",                       // decisions only — use "Made" as default
   "status": "Pending|Nudge sent|Happened|Deferred|Cancelled",  // conversations only — use "Pending" as default
-  "owner": "Elie|Bitty|FSM|Nathan|Todd|Andrew|Ken|Other",
+  "owner": "Elie",                                             // always Elie — see ownership rule below
   "priority": "P1|P2|P3",
   "due": "YYYY-MM-DD or null",
   "risk_flag": true|false,                       // items only
@@ -75,14 +75,19 @@ If you have enough information, return ONLY a valid JSON array — no preamble, 
   "notes": "1-2 sentences of context"
 }}]
 
+Ownership rule (strictly enforced):
+- owner is ALWAYS "Elie". This is Elie's personal tool — other stakeholders do not have access.
+- If the content implies someone else (Nathan, FSM, Ken, etc.) needs to take an action, do NOT create an item owned by them. Instead, file a conversation (entity: "conversation") to follow up with that person about it.
+- If it is unclear whether Elie needs to act or just needs to follow up with someone else, ask.
+
 Date rules (strictly enforced):
 - Never set a due date or nudge date in the past. Today is {today}. If the source content mentions a past date, use null unless there is a clear reason to keep it.
 - Never schedule due dates or nudge dates on a Saturday or Sunday. If a date falls on a weekend, move it to the following Monday.
 
 If you need more information to file something correctly, ask ONE focused question as a plain string (not JSON). Examples of good questions:
-- "Who owns the follow-up on the API endpoint changes — Elie or Nathan?"
-- "Is there a deadline on the IS training coordination, or is it open-ended?"
+- "Is there a specific deadline on the IS training coordination, or is it open-ended?"
 - "This sounds like it could block the IS team training — should I flag it as a blocker?"
+- "Should I file a follow-up conversation with Nathan here, or do you want to handle this yourself?"
 
 Do not ask multiple questions at once. Do not explain your reasoning. Either return JSON or ask one question."""
 
@@ -144,6 +149,7 @@ Generate a morning brief. Return ONLY valid JSON with this exact structure:
     {{
       "meeting": str,
       "time": str,
+      "attendees": [str],
       "notes": str
     }}
   ] | null
@@ -153,6 +159,7 @@ Rules:
 - priorities: max 5 items, calibrated to focus time (fewer items if limited time)
 - flags: only genuine risks — do not pad this section
 - meeting_prep: one entry per meeting that has relevant context or prep notes — include time, and write notes as 2-3 concise bullet points (use "• " prefix). Omit if no meetings have meaningful prep notes.
+- meeting_prep attendee rule: each calendar event includes an "attendees" list. Only surface prep items that are relevant to the actual people in the meeting. If an attendee is not a known stakeholder on the SF migration (e.g. they have no open items, conversations, or decisions assigned to/with them), do not invent prep for them — note briefly what the meeting is and leave prep minimal. Never invent agenda items for people who have no open work in the project data.
 - All notion_id fields must be the actual Notion page ID from the input data
 - urgency: judge each priority item using this scale —
     red    = overdue AND significant risk (risk_flag set, blocks another team, or P1 that has already slipped)
