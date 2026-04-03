@@ -99,6 +99,9 @@ TODAY: {date} ({day_of_week})
 PROJECT CONTEXT:
 {context_page}
 
+PROJECT MEMORY:
+{memory_page}
+
 TODAY'S CALENDAR:
 {calendar_events}
 Estimated focus time: {focus_time_estimate}
@@ -174,6 +177,9 @@ TODAY: {date}
 PROJECT CONTEXT:
 {context_page}
 
+PROJECT MEMORY:
+{memory_page}
+
 ITEMS MODIFIED TODAY:
 {modified_today}
 
@@ -233,6 +239,9 @@ TODAY: {date}
 PROJECT CONTEXT:
 {context_page}
 
+PROJECT MEMORY:
+{memory_page}
+
 OPEN ITEMS:
 {items}
 
@@ -252,7 +261,7 @@ Rules:
 - When the user asks you to make a change, identify the specific record(s) affected and propose the action before executing.
 - Propose ONE action at a time. For flows that touch multiple records, walk through them one by one.
 - When proposing a specific ready-to-execute action, append it as a structured tag on its own line at the end of your response:
-  <action>{{"type": "update_item|update_conversation|update_decision|create_item|create_conversation|create_decision", "notion_id": "page_id_or_null_for_creates", "changes": {{}}, "description": "one-line summary of what will happen"}}</action>
+  <action>{{"type": "update_item|update_conversation|update_decision|create_item|create_conversation|create_decision|remember", "notion_id": "page_id_or_null_for_creates_and_remember", "changes": {{}}, "description": "one-line summary of what will happen"}}</action>
 - Only include the <action> tag when the action is fully defined and you are asking for confirmation. Do not include it for open questions or multi-step flows where intent is still being gathered.
 - Valid change keys per type:
     update_item:         title, status, owner, priority, notes, due, risk_flag
@@ -261,7 +270,9 @@ Rules:
     create_item:         title, type, status, owner, priority, due, risk_flag, notes, source
     create_conversation: title, with, status, priority, due_by, nudge_date, notes, source
     create_decision:     title, status, made_by, communicate_to, notes, source
-- If an action was just executed (you will see [Action executed: ...] in the history), acknowledge briefly and continue.
+    remember:            section ("People notes"|"Recurring meetings"|"Project assumptions"), content (the memory text)
+- remember action: when the user says "remember X" or asks you to save a fact for future sessions, classify it into one of the three memory sections and propose a remember action. Use "People notes" for facts about individuals, "Recurring meetings" for meeting norms/attendees/scope, "Project assumptions" for project-level facts not obvious from item data.
+- If you see [Action executed: ...] in the history, it means the previous action already ran. Acknowledge it only if the user asks — otherwise just continue the conversation.
 - Keep responses concise. No preamble. No "Certainly!" or similar filler."""
 
 
@@ -271,6 +282,9 @@ TODAY: {date}
 
 PROJECT CONTEXT:
 {context_page}
+
+PROJECT MEMORY:
+{memory_page}
 
 ALL OPEN ITEMS:
 {items}

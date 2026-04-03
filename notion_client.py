@@ -23,6 +23,21 @@ import requests
 logger = logging.getLogger(__name__)
 
 NOTION_VERSION = "2022-06-28"
+
+# ---------------------------------------------------------------------------
+# Dry-run mode
+# ---------------------------------------------------------------------------
+
+_DRY_RUN = os.getenv("DRY_RUN", "false").lower() == "true"
+
+if _DRY_RUN:
+    logger.warning("DRY_RUN=true — all Notion writes are disabled and will be logged only")
+
+
+def _dry_run_log(fn_name: str, **payload) -> None:
+    """Log what would have been written to Notion in dry-run mode."""
+    import json as _json
+    logger.info("[DRY RUN] %s — payload: %s", fn_name, _json.dumps(payload, default=str))
 BASE_URL = "https://api.notion.com/v1"
 
 
@@ -359,14 +374,8 @@ def get_items_modified_today() -> list[dict]:
     return [_parse_item_page(p) for p in pages]
 
 
-def get_context_page() -> str:
-    """
-    Fetch the Project Context Notion page and return its content as plain text.
-
-    Reads all paragraph and heading blocks, paginating through all children.
-    """
-    page_id = os.getenv("NOTION_CONTEXT_PAGE_ID")
-
+def _fetch_page_as_text(page_id: str) -> str:
+    """Fetch all blocks from a Notion page and return their text content joined by newlines."""
     all_blocks = []
     cursor = None
     while True:
@@ -389,6 +398,91 @@ def get_context_page() -> str:
             lines.append(text)
 
     return "\n".join(lines)
+
+
+def get_context_page() -> str:
+    """Fetch the Project Context Notion page and return its content as plain text."""
+    page_id = os.getenv("NOTION_CONTEXT_PAGE_ID")
+    return _fetch_page_as_text(page_id)
+
+
+def get_memory_page() -> str:
+    """
+    Fetch the Project Memory Notion page and return its content as plain text.
+
+    Returns a placeholder string if NOTION_MEMORY_PAGE_ID is not configured.
+    """
+    page_id = os.getenv("NOTION_MEMORY_PAGE_ID")
+    if not page_id:
+        return "(Memory page not configured — set NOTION_MEMORY_PAGE_ID)"
+    return _fetch_page_as_text(page_id)
+
+
+def append_memory_entry(section: str, content: str) -> None:
+    """
+    Append a new memory entry under the matching section heading on the Project Memory page.
+
+    Scans page blocks to find the heading whose text matches `section`, then inserts
+    the new bullet after the last block in that section (before the next heading or
+    end of page) using the Notion `after` parameter. Falls back to end of page if
+    the section heading is not found.
+
+    Args:
+        section: One of "People notes", "Recurring meetings", "Project assumptions"
+        content: The memory text to record
+    """
+    page_id = os.getenv("NOTION_MEMORY_PAGE_ID")
+    if not page_id:
+        raise NotionClientError("NOTION_MEMORY_PAGE_ID is not set")
+    if _DRY_RUN:
+        _dry_run_log("append_memory_entry", page_id=page_id, section=section, content=content)
+        return
+
+    # Fetch all page blocks to locate the target section
+    all_blocks = []
+    cursor = None
+    while True:
+        path = f"blocks/{page_id}/children"
+        if cursor:
+            path += f"?start_cursor={cursor}"
+        response = _get(path)
+        all_blocks.extend(response.get("results", []))
+        if not response.get("has_more"):
+            break
+        cursor = response.get("next_cursor")
+
+    # Walk blocks: find the section heading, then track last block in that section
+    insert_after_id = None
+    in_section = False
+    _HEADING_TYPES = {"heading_1", "heading_2", "heading_3"}
+    for block in all_blocks:
+        btype = block.get("type", "")
+        if btype in _HEADING_TYPES:
+            heading_text = "".join(
+                t.get("plain_text", "") for t in block.get(btype, {}).get("rich_text", [])
+            ).strip()
+            if heading_text == section:
+                in_section = True
+                insert_after_id = block["id"]
+            elif in_section:
+                # Hit the next section heading — stop scanning
+                break
+        elif in_section:
+            insert_after_id = block["id"]
+
+    entry_text = f"{content} ({date.today().isoformat()})"
+    new_block = {
+        "object": "block",
+        "type": "bulleted_list_item",
+        "bulleted_list_item": {
+            "rich_text": [{"type": "text", "text": {"content": entry_text}}],
+        },
+    }
+    body: dict = {"children": [new_block]}
+    if insert_after_id:
+        body["after"] = insert_after_id
+
+    _patch(f"blocks/{page_id}/children", body)
 
 
 def search_items_by_title(title: str) -> list[dict]:
@@ -448,6 +542,9 @@ def create_item(item: dict) -> str:
                  risk_flag, notes.
     Returns the new Notion page ID.
     """
+    if _DRY_RUN:
+        _dry_run_log("create_item", db=os.getenv("NOTION_ITEMS_DB_ID"), **item)
+        return "dry-run-id"
     db_id = os.getenv("NOTION_ITEMS_DB_ID")
     properties = {
         "Title": _prop_title(item.get("title", "")),
@@ -476,6 +573,9 @@ def create_decision(decision: dict) -> str:
                      context, outcome, source.
     Returns the new Notion page ID.
     """
+    if _DRY_RUN:
+        _dry_run_log("create_decision", db=os.getenv("NOTION_DECISIONS_DB_ID"), **decision)
+        return "dry-run-id"
     db_id = os.getenv("NOTION_DECISIONS_DB_ID")
     _VALID_DECISION_STATUSES = {"Made", "Needs input", "Communicated", "Deferred"}
     raw_status = decision.get("status", "Made")
@@ -512,6 +612,9 @@ def create_conversation(conversation: dict) -> str:
     and linked as a relation if found.
     Returns the new Notion page ID.
     """
+    if _DRY_RUN:
+        _dry_run_log("create_conversation", db=os.getenv("NOTION_CONVERSATIONS_DB_ID"), **conversation)
+        return "dry-run-id"
     db_id = os.getenv("NOTION_CONVERSATIONS_DB_ID")
 
     # Resolve blocks: title strings → Notion page IDs
@@ -547,11 +650,17 @@ def create_conversation(conversation: dict) -> str:
 
 def update_item_status(page_id: str, status: str) -> None:
     """Update the Status property of an Items DB page."""
+    if _DRY_RUN:
+        _dry_run_log("update_item_status", page_id=page_id, status=status)
+        return
     _patch(f"pages/{page_id}", {"properties": {"Status": _prop_select(status)}})
 
 
 def update_conversation_status(page_id: str, status: str, outcome: str | None = None) -> None:
     """Update Status (and optionally Outcome) of a Conversations DB page."""
+    if _DRY_RUN:
+        _dry_run_log("update_conversation_status", page_id=page_id, status=status, outcome=outcome)
+        return
     properties: dict = {"Status": _prop_select(status)}
     if outcome is not None:
         properties["Outcome"] = _prop_rich_text(outcome)
@@ -560,11 +669,17 @@ def update_conversation_status(page_id: str, status: str, outcome: str | None = 
 
 def update_conversation_nudge_date(page_id: str, new_date: str) -> None:
     """Update the Nudge date property of a Conversations DB page."""
+    if _DRY_RUN:
+        _dry_run_log("update_conversation_nudge_date", page_id=page_id, new_date=new_date)
+        return
     _patch(f"pages/{page_id}", {"properties": {"Nudge date": _prop_date(new_date)}})
 
 
 def mark_decision_communicated(page_id: str) -> None:
     """Set Communicated = True on a Decisions DB page."""
+    if _DRY_RUN:
+        _dry_run_log("mark_decision_communicated", page_id=page_id)
+        return
     _patch(f"pages/{page_id}", {"properties": {"Communicated": _prop_checkbox(True)}})
 
 
@@ -589,6 +704,9 @@ def update_item(page_id: str, changes: dict) -> None:
         "due":       lambda v: ("Due",       _prop_date(v)),
         "risk_flag": lambda v: ("Risk Flag", _prop_checkbox(v)),
     }
+    if _DRY_RUN:
+        _dry_run_log("update_item", page_id=page_id, **changes)
+        return
     properties = {}
     for key, val in changes.items():
         if key in _FIELD_MAP:
@@ -605,6 +723,9 @@ def update_conversation(page_id: str, changes: dict) -> None:
     Supported keys in `changes`:
         title, status, notes, nudge_date, outcome
     """
+    if _DRY_RUN:
+        _dry_run_log("update_conversation", page_id=page_id, **changes)
+        return
     _FIELD_MAP = {
         "title":      lambda v: ("Topic",       _prop_title(v)),
         "status":     lambda v: ("Status",      _prop_select(v)),
@@ -628,6 +749,9 @@ def update_decision(page_id: str, changes: dict) -> None:
     Supported keys in `changes`:
         status, notes, outcome, communicated
     """
+    if _DRY_RUN:
+        _dry_run_log("update_decision", page_id=page_id, **changes)
+        return
     _FIELD_MAP = {
         "status":      lambda v: ("Status",      _prop_select(v)),
         "notes":       lambda v: ("Context",     _prop_rich_text(v)),

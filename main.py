@@ -186,6 +186,29 @@ def api_process():
         return jsonify({"error": str(exc)}), 500
 
 
+@app.route("/api/file", methods=["POST"])
+def api_file():
+    """
+    Write confirmed brain dump items to Notion after staging review.
+
+    Expected JSON body:
+      { "items": [ ...reviewed item dicts... ] }
+
+    Returns:
+      { "items_filed": [ { entity, title, notion_id, skipped, ...meta } ] }
+    """
+    body = request.get_json(force=True, silent=True) or {}
+    items = body.get("items", [])
+    if not items:
+        return jsonify({"error": "items is required"}), 400
+    try:
+        filed = orchestrator.file_items(items)
+        return jsonify({"items_filed": filed})
+    except Exception as exc:
+        logger.error("/api/file failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
 # ---------------------------------------------------------------------------
 # Notion data read endpoints
 # ---------------------------------------------------------------------------

@@ -1,37 +1,19 @@
 # Virtual TPM — Backlog
 
-Ideas and features deferred for future versions. Not prioritized.
+Items are roughly ordered by priority within each section.
 
 ---
 
-## Integrations
+## v1.3 scope
 
-### Jira connector
-Pull assigned tickets and sprint items into the morning brief and Advisor context. Map Jira statuses to Notion item statuses so brain dump ingestion can reference tickets without duplicating them. Useful for cross-referencing Basecamp todos against engineering tickets.
-
-### Slack connector
-Read recent messages from project-relevant channels to surface decisions, blockers, and follow-ups that never make it into Notion. Could feed the brain dump automatically (scheduled digest) or allow the Advisor to answer "what did we say about X in Slack last week?"
-
-### Gmail connector
-Surface email threads involving key stakeholders (FSM, Todd, Andrew) that contain decisions or action items. Same ingestion pattern as Slack — either scheduled digest into brain dump or on-demand search from the Advisor.
-
-### Broader Notion workspace search (via REST `/v1/search`)
-The Advisor currently only has access to the 3 project databases. Adding `search_workspace(query)` to `notion_client.py` would let it search across all Notion pages the integration has access to — meeting notes, planning docs, architecture decisions stored outside the databases. This uses the existing bearer token auth, no MCP required. MCP was evaluated and ruled out: it requires user-based OAuth and is designed for AI-native clients (Claude Desktop, Cursor), not a programmatic Flask backend.
+- Brain dump staging review
+- DRY_RUN mode
+- Project Memory page + Advisor "remember" command
+- Uncommunicated decisions UX improvements
 
 ---
 
 ## Features
-
-### Advisor UX — markdown rendering, action callouts, approve button, auto-scroll
-The Advisor returns markdown-formatted responses (bold, lists, headers) but they're rendered as plain text. Add a lightweight markdown renderer (e.g. `marked.js`) to chat messages in both Brain Dump and Advisor. Additionally, proposed action messages should stand out visually — suggested approach is a callout card with a distinct background color and border (similar to a notification or diff block) rather than inline text, so the user can immediately identify what's being proposed vs. what's being explained. Alongside this, add an inline "Approve" button directly on the callout so confirmation is one click rather than typing "yes". The button would POST to `/api/advisor/message` with `{"message": "yes"}` — no backend change needed. Finally, both chat threads (Brain Dump and Advisor) should auto-scroll to the bottom when a new message is appended — currently the thread doesn't reliably scroll after the response renders, requiring manual scrolling to see the answer. Fix with `requestAnimationFrame` to ensure scroll runs after the DOM has fully painted the new content.
-
-### Weekly Review panel
-A dedicated tab for end-of-week or start-of-week review. Two sections:
-1. **Coming up** — items, conversations, and decisions slated for the near term (next 1–2 weeks), grouped by owner or workstream, so the week ahead is visible at a glance.
-2. **Needs clarification** — items VTPM has low confidence about: unclear scope, no due date and no owner, orphaned items with no workstream context, or anything that hasn't been touched in a while and may be stale. Claude synthesizes this list from the Notion snapshot and project context, flagging anything it can't confidently place on the timeline. Goal is to use this as a weekly hygiene check to keep the database clean and well-contextualised.
-
-### Configurable assistant name ("Bert")
-Replace the hardcoded "Virtual TPM" label throughout the UI with a configurable name read from an env var (`VTPM_NAME`, defaulting to "Virtual TPM"). Desired name: **Bert**. Affects: page title, header `<h1>`, browser tab title, and any references in the system prompt. The system prompt persona could also be lightly adjusted to match — e.g. "You are Bert, a technical project manager assistant…"
 
 ### Advisor conversation tabs and history
 Allow multiple named advisor conversations to run in parallel, accessible via tabs within the sidebar. Each session is independent (separate message history, separate Notion context snapshot). A history panel lists past sessions by date/topic so Elie can hop back to a previous conversation without losing context. UX/tab design to be figured out at implementation time — key requirements: switching sessions is instant (no re-fetch), history is browsable, and the active session is always visible.
@@ -63,8 +45,40 @@ Two surfaces:
 
 Local JSONL is the starting point; data can be migrated to a Notion DB later if needed.
 
+### Brain dump staging review
+Before writing anything to Notion, surface a review panel in the chat showing all proposed items as editable cards. Nothing is filed until the user explicitly confirms.
+
+**Flow:**
+1. User submits content → Claude parses as normal (no Notion writes yet)
+2. Response renders a staging panel: one card per proposed item showing entity badge, editable title, and key field pills (priority, due date, with — each clickable to edit inline)
+3. Each card has an include/exclude toggle (all on by default)
+4. A single **"File X items →"** button submits all included items; excluded items are discarded
+5. User can approve all in one click, uncheck items to skip, or edit fields inline before filing
+6. On submit, the confirmed item list is POSTed to a new `/api/file` endpoint; same success summary as today
+
+**Backend:** `/api/process` gains a `dry_run` mode (or becomes a parse-only step) returning parsed JSON without writing. A new `/api/file` endpoint accepts the reviewed/amended item list and writes to Notion. This also mitigates production risk: the write path only executes on the user-confirmed, potentially amended payload.
+
+### DRY_RUN mode
+A `DRY_RUN=true` env flag that makes all Notion write operations no-ops. Reads still go to production Notion. When active, each intercepted write logs at INFO level with a `[DRY RUN]` prefix and the full payload — entity type, all field values, target Notion DB ID — so the log shows exactly what would have been written. Useful for testing new write paths (Advisor actions, brain dump filing, status updates) without any risk to production data.
+
 ### Streaming Claude responses in chat (Brain Dump + Advisor)
 Switch from waiting for the full Claude response to streaming tokens as they're generated. The Anthropic SDK supports this via `client.messages.stream()`. Frontend would use `EventSource` or chunked fetch to render words as they arrive — makes the chat feel much more responsive on long responses. Requires refactoring the affected endpoints to use Server-Sent Events (SSE) instead of a single JSON response.
 
 ### Real-time backend status during processing
 Surface what the backend is doing while a request is in flight — e.g. "Fetching Notion context… Calling Claude… Writing to Notion…". Also requires SSE. Lower priority than streaming responses since the spinner already signals that work is happening; this would add granularity for debugging and transparency.
+
+---
+
+## Integrations
+
+### Slack connector
+Read recent messages from project-relevant channels to surface decisions, blockers, and follow-ups that never make it into Notion. Could feed the brain dump automatically (scheduled digest) or allow the Advisor to answer "what did we say about X in Slack last week?"
+
+### Gmail connector
+Surface email threads involving key stakeholders (FSM, Todd, Andrew) that contain decisions or action items. Same ingestion pattern as Slack — either scheduled digest into brain dump or on-demand search from the Advisor.
+
+### Jira connector
+Pull assigned tickets and sprint items into the morning brief and Advisor context. Map Jira statuses to Notion item statuses so brain dump ingestion can reference tickets without duplicating them. Useful for cross-referencing Basecamp todos against engineering tickets.
+
+### Broader Notion workspace search (via REST `/v1/search`)
+The Advisor currently only has access to the 3 project databases. Adding `search_workspace(query)` to `notion_client.py` would let it search across all Notion pages the integration has access to — meeting notes, planning docs, architecture decisions stored outside the databases. This uses the existing bearer token auth, no MCP required. MCP was evaluated and ruled out: it requires user-based OAuth and is designed for AI-native clients (Claude Desktop, Cursor), not a programmatic Flask backend.

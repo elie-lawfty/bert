@@ -54,12 +54,13 @@ def start_session() -> dict:
     logger.info("Advisor: starting new session — fetching Notion data...")
 
     data = {}
-    with ThreadPoolExecutor(max_workers=4) as executor:
+    with ThreadPoolExecutor(max_workers=5) as executor:
         futures = {
             executor.submit(notion_client.get_open_items): "items",
             executor.submit(notion_client.get_pending_conversations): "conversations",
             executor.submit(notion_client.get_uncommunicated_decisions): "decisions",
             executor.submit(notion_client.get_context_page): "context_page",
+            executor.submit(notion_client.get_memory_page): "memory_page",
         }
         for future in as_completed(futures):
             key = futures[future]
@@ -67,7 +68,7 @@ def start_session() -> dict:
                 data[key] = future.result()
             except Exception as exc:
                 logger.warning("Advisor session fetch failed for %s: %s", key, exc)
-                data[key] = [] if key != "context_page" else "(unavailable)"
+                data[key] = [] if key not in ("context_page", "memory_page") else "(unavailable)"
 
     _session = {
         "notion_snapshot": data,
@@ -117,12 +118,16 @@ def send_message(user_text: str) -> dict:
         normalised = user_text.strip().lower().rstrip(".")
         if normalised in _CONFIRM_WORDS or any(normalised.startswith(w) for w in _CONFIRM_WORDS):
             _execute_action(pending)
-            note = f"[Action executed: {pending['description']}]"
-            _session["history"].append({"role": "system", "content": note})
+            description = pending["description"]
             _session["pending_action"] = None
+            ack = f"Done — {description}."
+            _session["history"].append({"role": "assistant", "content": ack})
+            return {"message": ack, "pending_action": None}
         elif normalised in _REJECT_WORDS or any(normalised.startswith(w) for w in _REJECT_WORDS):
-            _session["history"].append({"role": "system", "content": "[Action cancelled]"})
             _session["pending_action"] = None
+            ack = "Cancelled."
+            _session["history"].append({"role": "assistant", "content": ack})
+            return {"message": ack, "pending_action": None}
         # Otherwise pass through — user is clarifying or redirecting
 
     # Build history text for prompt
@@ -135,6 +140,7 @@ def send_message(user_text: str) -> dict:
         SYSTEM_BASE=prompts.SYSTEM_BASE,
         date=datetime.now().strftime("%Y-%m-%d"),
         context_page=snapshot.get("context_page", ""),
+        memory_page=snapshot.get("memory_page", "(unavailable)"),
         items=json.dumps(snapshot.get("items", []), indent=2),
         conversations=json.dumps(snapshot.get("conversations", []), indent=2),
         decisions=json.dumps(snapshot.get("decisions", []), indent=2),
@@ -214,6 +220,16 @@ def _execute_action(action: dict) -> None:
             new_id = notion_client.create_decision(changes)
             changes["id"] = new_id
             _session["notion_snapshot"]["decisions"].append(changes)
+
+        elif action_type == "remember":
+            section = changes.get("section", "Project assumptions")
+            content = changes.get("content", "")
+            notion_client.append_memory_entry(section, content)
+            # Refresh memory page snapshot so the new entry is visible in this session
+            try:
+                _session["notion_snapshot"]["memory_page"] = notion_client.get_memory_page()
+            except Exception:
+                pass
 
         else:
             logger.warning("Advisor: unknown action type '%s'", action_type)

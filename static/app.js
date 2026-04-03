@@ -576,6 +576,42 @@ function setInputType(type) {
 }
 
 const ENTITY_LABELS = { item: "Item", decision: "Decision", conversation: "Conversation" };
+const STAKEHOLDERS = ["Elie", "Bitty", "FSM", "Nathan", "Todd", "Andrew", "Ken", "Marissa", "Other"];
+
+function buildFiledSummaryEl(filedSummary) {
+  const newItems = filedSummary.filter(f => !f.skipped);
+  const skipped  = filedSummary.filter(f => f.skipped);
+  const counts = {};
+  newItems.forEach(f => { counts[f.entity] = (counts[f.entity] || 0) + 1; });
+  const countStr = Object.entries(counts).map(([k, v]) => `${v} ${k}(s)`).join(", ");
+
+  const summary = document.createElement("div");
+  summary.className = "filed-summary";
+
+  let inner = `<div class="filed-title">✓ Filed ${escapeHtml(countStr || "0 items")}</div>`;
+  inner += `<ul>${newItems.map(f => {
+    const meta = [];
+    if (f.priority) meta.push(f.priority);
+    if (f.owner)    meta.push(f.owner);
+    if (f.due)      meta.push(`Due ${fmtDate(f.due)}`);
+    if (f.nudge_date) meta.push(`Nudge ${fmtDate(f.nudge_date)}`);
+    if (f.with)     meta.push(`With ${escapeHtml(f.with)}`);
+    if (f.communicate_to?.length) meta.push(`→ ${f.communicate_to.map(escapeHtml).join(", ")}`);
+    return `
+    <li>
+      <span class="filed-entity-badge filed-entity-${escapeHtml(f.entity)}">${escapeHtml(ENTITY_LABELS[f.entity] || f.entity)}</span>
+      ${escapeHtml(f.title)}
+      ${meta.length ? `<span class="filed-meta">${meta.join(" · ")}</span>` : ""}
+    </li>`;
+  }).join("")}</ul>`;
+
+  if (skipped.length > 0) {
+    inner += `<div class="filed-skipped">Already in Notion (${skipped.length} skipped)</div>`;
+  }
+
+  summary.innerHTML = inner;
+  return summary;
+}
 
 function appendMessage(role, content, filedSummary = null) {
   const thread = document.getElementById("chat-thread");
@@ -583,39 +619,7 @@ function appendMessage(role, content, filedSummary = null) {
   div.className = `chat-message ${role}`;
 
   if (filedSummary && filedSummary.length > 0) {
-    // Show only the count header as text — the styled summary renders the detail
-    const newItems = filedSummary.filter(f => !f.skipped);
-    const skipped  = filedSummary.filter(f => f.skipped);
-    const counts = {};
-    newItems.forEach(f => { counts[f.entity] = (counts[f.entity] || 0) + 1; });
-    const countStr = Object.entries(counts).map(([k, v]) => `${v} ${k}(s)`).join(", ");
-
-    const summary = document.createElement("div");
-    summary.className = "filed-summary";
-
-    let inner = `<div class="filed-title">✓ Filed ${escapeHtml(countStr)}</div>`;
-    inner += `<ul>${newItems.map(f => {
-      const meta = [];
-      if (f.priority) meta.push(f.priority);
-      if (f.owner)    meta.push(f.owner);
-      if (f.due)      meta.push(`Due ${fmtDate(f.due)}`);
-      if (f.nudge_date) meta.push(`Nudge ${fmtDate(f.nudge_date)}`);
-      if (f.with)     meta.push(`With ${escapeHtml(f.with)}`);
-      if (f.communicate_to?.length) meta.push(`→ ${f.communicate_to.map(escapeHtml).join(", ")}`);
-      return `
-      <li>
-        <span class="filed-entity-badge filed-entity-${escapeHtml(f.entity)}">${escapeHtml(ENTITY_LABELS[f.entity] || f.entity)}</span>
-        ${escapeHtml(f.title)}
-        ${meta.length ? `<span class="filed-meta">${meta.join(" · ")}</span>` : ""}
-      </li>`;
-    }).join("")}</ul>`;
-
-    if (skipped.length > 0) {
-      inner += `<div class="filed-skipped">Already in Notion (${skipped.length} skipped)</div>`;
-    }
-
-    summary.innerHTML = inner;
-    div.appendChild(summary);
+    div.appendChild(buildFiledSummaryEl(filedSummary));
   } else {
     div.textContent = content;
   }
@@ -658,27 +662,17 @@ async function sendMessage() {
     typingDiv.remove();
 
     if (result.type === "items") {
-      appendMessage("assistant", result.message, result.items_filed);
-      loadStats();
-
-      // If this came from "Add context" on a waiting item, mark it Open and refresh the panel
-      if (state.contextItemId && result.items_filed && result.items_filed.length > 0) {
-        try {
-          await api(`/api/item/${state.contextItemId}`, {
-            method: "PATCH",
-            body: JSON.stringify({ status: "Open" }),
-          });
-        } catch (e) {
-          // best-effort — don't block the UI
-        }
-        state.contextItemId = null;
-        loadWaitingItems();
+      if (!result.items || result.items.length === 0) {
+        appendMessage("assistant", "Nothing actionable found in that content.");
+        state.chatHistory.push({ role: "assistant", content: "Nothing actionable found." });
+      } else {
+        renderStagingPanel(result.items);
+        // history updated after user confirms filing
       }
     } else {
       appendMessage("assistant", result.message);
+      state.chatHistory.push({ role: "assistant", content: result.message });
     }
-
-    state.chatHistory.push({ role: "assistant", content: result.message });
   } catch (err) {
     typingDiv.remove();
     appendMessage("assistant", `Error: ${err.message}`);
@@ -688,6 +682,183 @@ async function sendMessage() {
 function newSession() {
   state.chatHistory = [];
   document.getElementById("chat-thread").innerHTML = "";
+}
+
+function renderStagingPanel(items) {
+  const thread = document.getElementById("chat-thread");
+
+  const panel = document.createElement("div");
+  panel.className = "staging-panel";
+
+  const header = document.createElement("div");
+  header.className = "staging-header";
+  header.innerHTML = `
+    <span class="staging-label">Review before filing</span>
+    <span class="staging-hint">Uncheck to skip · click title to edit</span>
+  `;
+  panel.appendChild(header);
+
+  const list = document.createElement("div");
+  list.className = "staging-list";
+
+  items.forEach((item, idx) => {
+    const card = document.createElement("div");
+    card.className = "staging-card";
+    card.dataset.index = idx;
+
+    const entityClass = `filed-entity-${item.entity}`;
+    const entityLabel = ENTITY_LABELS[item.entity] || item.entity;
+
+    // Field pills per entity type
+    let pillsHtml = "";
+    if (item.entity === "item") {
+      const priorityOpts = ["", "P1", "P2", "P3"].map(p =>
+        `<option value="${p}" ${(item.priority || "") === p ? "selected" : ""}>${p || "Priority…"}</option>`
+      ).join("");
+      const dueVal = escapeHtml(item.due || "");
+      pillsHtml = `
+        <select class="staging-select staging-field" data-field="priority">${priorityOpts}</select>
+        <input type="date" class="staging-date staging-field" data-field="due" value="${dueVal}">
+      `;
+    } else if (item.entity === "conversation") {
+      const withOpts = ["", ...STAKEHOLDERS].map(s =>
+        `<option value="${s}" ${(item.with || "") === s ? "selected" : ""}>${s || "With…"}</option>`
+      ).join("");
+      const nudgeVal = escapeHtml(item.nudge_date || "");
+      pillsHtml = `
+        <select class="staging-select staging-field" data-field="with">${withOpts}</select>
+        <input type="date" class="staging-date staging-field" data-field="nudge_date" value="${nudgeVal}">
+      `;
+    } else if (item.entity === "decision") {
+      const commTo = Array.isArray(item.communicate_to)
+        ? item.communicate_to.join(", ")
+        : (item.communicate_to || "");
+      pillsHtml = `
+        <input type="text" class="staging-text staging-field" data-field="communicate_to"
+          value="${escapeHtml(commTo)}" placeholder="Communicate to…">
+      `;
+    }
+
+    card.innerHTML = `
+      <label class="staging-check">
+        <input type="checkbox" class="staging-checkbox" checked>
+      </label>
+      <div class="staging-card-body">
+        <div class="staging-title-row">
+          <span class="filed-entity-badge ${entityClass}">${escapeHtml(entityLabel)}</span>
+          <span class="staging-title-text" contenteditable="true" spellcheck="false">${escapeHtml(item.title)}</span>
+        </div>
+        ${pillsHtml ? `<div class="staging-pills">${pillsHtml}</div>` : ""}
+      </div>
+    `;
+
+    list.appendChild(card);
+  });
+
+  panel.appendChild(list);
+
+  // Footer
+  const footer = document.createElement("div");
+  footer.className = "staging-footer";
+  footer.innerHTML = `
+    <button class="btn btn-primary staging-file-btn">File ${items.length} item${items.length !== 1 ? "s" : ""} →</button>
+    <span class="staging-skip-count"></span>
+  `;
+  panel.appendChild(footer);
+
+  // Checkbox → update count + dim card
+  function updateCount() {
+    const total = items.length;
+    const checked = panel.querySelectorAll(".staging-checkbox:checked").length;
+    const btn = footer.querySelector(".staging-file-btn");
+    const skipEl = footer.querySelector(".staging-skip-count");
+    btn.textContent = `File ${checked} item${checked !== 1 ? "s" : ""} →`;
+    btn.disabled = checked === 0;
+    const skipped = total - checked;
+    skipEl.textContent = skipped > 0 ? `${skipped} excluded` : "";
+  }
+
+  panel.querySelectorAll(".staging-checkbox").forEach(cb => {
+    cb.addEventListener("change", (e) => {
+      e.target.closest(".staging-card").classList.toggle("staging-excluded", !e.target.checked);
+      updateCount();
+    });
+  });
+
+  // File button
+  footer.querySelector(".staging-file-btn").addEventListener("click", async () => {
+    const confirmedItems = [];
+
+    panel.querySelectorAll(".staging-card").forEach((card) => {
+      const cb = card.querySelector(".staging-checkbox");
+      if (!cb.checked) return;
+
+      const idx = parseInt(card.dataset.index, 10);
+      const base = { ...items[idx] };
+
+      // Read edited title
+      const titleEl = card.querySelector(".staging-title-text");
+      if (titleEl) base.title = titleEl.textContent.trim() || base.title;
+
+      // Read field controls
+      card.querySelectorAll(".staging-field").forEach(field => {
+        const key = field.dataset.field;
+        const val = field.value.trim();
+        if (key === "communicate_to") {
+          base[key] = val ? val.split(",").map(s => s.trim()).filter(Boolean) : [];
+        } else {
+          base[key] = val || null;
+        }
+      });
+
+      confirmedItems.push(base);
+    });
+
+    if (!confirmedItems.length) return;
+
+    const btn = footer.querySelector(".staging-file-btn");
+    btn.disabled = true;
+    btn.textContent = "Filing…";
+
+    try {
+      const result = await api("/api/file", {
+        method: "POST",
+        body: JSON.stringify({ items: confirmedItems }),
+      });
+
+      // Replace staging panel with success summary
+      const summaryDiv = document.createElement("div");
+      summaryDiv.className = "chat-message assistant";
+      summaryDiv.appendChild(buildFiledSummaryEl(result.items_filed || []));
+      panel.replaceWith(summaryDiv);
+
+      requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
+
+      loadStats();
+
+      if (state.contextItemId && result.items_filed?.length > 0) {
+        try {
+          await api(`/api/item/${state.contextItemId}`, {
+            method: "PATCH",
+            body: JSON.stringify({ status: "Open" }),
+          });
+        } catch (_) {}
+        state.contextItemId = null;
+        loadWaitingItems();
+      }
+
+      const newCount = (result.items_filed || []).filter(f => !f.skipped).length;
+      state.chatHistory.push({ role: "assistant", content: `[Filed ${newCount} item(s) to Notion]` });
+
+    } catch (err) {
+      btn.disabled = false;
+      updateCount();
+      appendMessage("assistant", `Error filing items: ${err.message}`);
+    }
+  });
+
+  thread.appendChild(panel);
+  requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
 }
 
 async function loadWaitingItems() {

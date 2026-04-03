@@ -506,6 +506,141 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
 }
 
 /* ---------------------------------------------------------------------------
+   Brain dump staging panel
+--------------------------------------------------------------------------- */
+
+.staging-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin: 4px 0;
+  font-size: 13px;
+  align-self: stretch;
+}
+
+.staging-header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.staging-label {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.staging-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.staging-list {
+  padding: 4px 0;
+}
+
+.staging-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  transition: opacity 0.15s;
+}
+
+.staging-card:last-child {
+  border-bottom: none;
+}
+
+.staging-card.staging-excluded {
+  opacity: 0.4;
+}
+
+.staging-check {
+  padding-top: 3px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.staging-card-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.staging-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.staging-title-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  outline: none;
+  border-radius: 3px;
+  padding: 1px 2px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.staging-title-text:focus {
+  background: rgba(108, 142, 245, 0.07);
+  box-shadow: 0 0 0 1px var(--accent);
+  padding: 1px 4px;
+}
+
+.staging-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.staging-select,
+.staging-date,
+.staging-text {
+  font-size: 11px;
+  font-family: var(--font);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  color: var(--text);
+  padding: 2px 8px;
+  outline: none;
+  cursor: pointer;
+  max-width: 160px;
+}
+
+.staging-select:focus,
+.staging-date:focus,
+.staging-text:focus {
+  border-color: var(--accent);
+}
+
+.staging-text {
+  border-radius: var(--radius);
+  max-width: 220px;
+}
+
+.staging-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-raised);
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+
+.staging-skip-count {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* ---------------------------------------------------------------------------
    Brain Dump tab
 --------------------------------------------------------------------------- */
 

@@ -220,31 +220,13 @@ def process_input(
         if not items:
             return {
                 "type": "items",
-                "message": "Nothing actionable found in that content.",
-                "items_filed": [],
+                "items": [],
             }
 
-        filed = _write_items_to_notion(items)
-        new_items = [f for f in filed if not f.get("skipped")]
-        dupes = [f for f in filed if f.get("skipped")]
-
-        lines = []
-        if new_items:
-            counts: dict[str, int] = {}
-            for f in new_items:
-                counts[f["entity"]] = counts.get(f["entity"], 0) + 1
-            count_str = ", ".join(f"{v} {k}(s)" for k, v in counts.items())
-            lines.append(f"Filed {count_str}:")
-            lines.extend(f"- {f['title']} ({f['entity']})" for f in new_items)
-        if dupes:
-            lines.append(f"\nAlready in Notion ({len(dupes)} skipped):")
-            lines.extend(f"- {f['title']}" for f in dupes)
-        message = "\n".join(lines) if lines else "Nothing was saved (write to Notion failed — check logs)."
-
+        # Return parsed items for frontend staging review — no Notion writes yet
         return {
             "type": "items",
-            "message": message,
-            "items_filed": filed,
+            "items": items,
         }
     else:
         # Plain string — Claude needs more context
@@ -264,6 +246,11 @@ def _item_meta(entity: str, item: dict) -> dict:
     if entity == "conversation":
         return {k: item[k] for k in ("with", "nudge_date") if item.get(k)}
     return {}
+
+
+def file_items(items: list[dict]) -> list[dict]:
+    """Write a confirmed/amended item list to Notion. Returns the filed summary."""
+    return _write_items_to_notion(items)
 
 
 def _write_items_to_notion(items: list[dict]) -> list[dict]:
@@ -333,7 +320,7 @@ def generate_morning_brief() -> dict:
 
     # Parallel data fetch
     data = {}
-    with ThreadPoolExecutor(max_workers=6) as executor:
+    with ThreadPoolExecutor(max_workers=7) as executor:
         futures = {
             executor.submit(notion_client.get_open_items): "open_items",
             executor.submit(notion_client.get_pending_conversations): "pending_conversations",
@@ -341,6 +328,7 @@ def generate_morning_brief() -> dict:
             executor.submit(calendar_client.get_todays_events): "calendar_events",
             executor.submit(basecamp_client.get_my_todos): "basecamp_todos",
             executor.submit(notion_client.get_context_page): "context_page",
+            executor.submit(notion_client.get_memory_page): "memory_page",
         }
         for future in as_completed(futures):
             key = futures[future]
@@ -348,7 +336,7 @@ def generate_morning_brief() -> dict:
                 data[key] = future.result()
             except Exception as exc:
                 logger.warning("Morning brief data fetch failed for %s: %s", key, exc)
-                data[key] = [] if key != "context_page" else "(unavailable)"
+                data[key] = [] if key not in ("context_page", "memory_page") else "(unavailable)"
 
     # Estimate focus time
     calendar_events = data.get("calendar_events", [])
@@ -371,6 +359,7 @@ def generate_morning_brief() -> dict:
         date=now.strftime("%Y-%m-%d"),
         day_of_week=now.strftime("%A"),
         context_page=data.get("context_page", ""),
+        memory_page=data.get("memory_page", "(unavailable)"),
         calendar_events=json.dumps(calendar_events, indent=2),
         focus_time_estimate=focus_time_str,
         meeting_notes=meeting_notes,
@@ -446,7 +435,7 @@ def generate_evening_brief() -> dict:
 
     # Parallel data fetch
     data = {}
-    with ThreadPoolExecutor(max_workers=6) as executor:
+    with ThreadPoolExecutor(max_workers=8) as executor:
         futures = {
             executor.submit(notion_client.get_items_modified_today): "modified_today",
             executor.submit(notion_client.get_open_items): "open_items",
@@ -455,6 +444,7 @@ def generate_evening_brief() -> dict:
             executor.submit(calendar_client.get_tomorrows_events): "tomorrow_calendar",
             executor.submit(basecamp_client.get_my_todos): "basecamp_todos",
             executor.submit(notion_client.get_context_page): "context_page",
+            executor.submit(notion_client.get_memory_page): "memory_page",
         }
         for future in as_completed(futures):
             key = futures[future]
@@ -462,7 +452,7 @@ def generate_evening_brief() -> dict:
                 data[key] = future.result()
             except Exception as exc:
                 logger.warning("Evening brief data fetch failed for %s: %s", key, exc)
-                data[key] = [] if key != "context_page" else "(unavailable)"
+                data[key] = [] if key not in ("context_page", "memory_page") else "(unavailable)"
 
     tomorrow_events = data.get("tomorrow_calendar", [])
     tomorrow_focus = calendar_client.estimate_focus_time(tomorrow_events)
@@ -481,6 +471,7 @@ def generate_evening_brief() -> dict:
         SYSTEM_BASE=prompts.SYSTEM_BASE,
         date=datetime.now().strftime("%Y-%m-%d"),
         context_page=data.get("context_page", ""),
+        memory_page=data.get("memory_page", "(unavailable)"),
         modified_today=json.dumps(data.get("modified_today", []), indent=2),
         open_items=json.dumps(data.get("open_items", []), indent=2),
         overdue_nudges=json.dumps(overdue_nudges, indent=2),
@@ -549,12 +540,13 @@ def generate_weekly_review() -> dict:
     logger.info("Generating weekly review...")
 
     data = {}
-    with ThreadPoolExecutor(max_workers=4) as executor:
+    with ThreadPoolExecutor(max_workers=5) as executor:
         futures = {
             executor.submit(notion_client.get_open_items): "items",
             executor.submit(notion_client.get_pending_conversations): "conversations",
             executor.submit(notion_client.get_uncommunicated_decisions): "decisions",
             executor.submit(notion_client.get_context_page): "context_page",
+            executor.submit(notion_client.get_memory_page): "memory_page",
         }
         for future in as_completed(futures):
             key = futures[future]
@@ -562,12 +554,13 @@ def generate_weekly_review() -> dict:
                 data[key] = future.result()
             except Exception as exc:
                 logger.warning("Weekly review data fetch failed for %s: %s", key, exc)
-                data[key] = [] if key != "context_page" else "(unavailable)"
+                data[key] = [] if key not in ("context_page", "memory_page") else "(unavailable)"
 
     prompt_text = prompts.WEEKLY_REVIEW.format(
         SYSTEM_BASE=prompts.SYSTEM_BASE,
         date=datetime.now().strftime("%Y-%m-%d"),
         context_page=data.get("context_page", ""),
+        memory_page=data.get("memory_page", "(unavailable)"),
         items=json.dumps(data.get("items", []), indent=2),
         conversations=json.dumps(data.get("conversations", []), indent=2),
         decisions=json.dumps(data.get("decisions", []), indent=2),
