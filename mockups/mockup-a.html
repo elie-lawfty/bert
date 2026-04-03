@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<!--
+  Mockup A — Dense rows with expandable detail
+  Concept: every item is a single compact row by default.
+  Click anywhere on a row to expand notes/reason inline.
+  Priority + urgency expressed via badges, no border colors.
+  Actions always visible on the right.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Mockup A — Dense rows</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface-raised: #22263a;
+    --border: #2a2f45;
+    --text: #e2e6f3;
+    --text-muted: #7880a0;
+    --accent: #6c8ef5;
+    --red: #e74c3c;
+    --orange: #e76f51;
+    --yellow: #f4a261;
+    --green: #4caf82;
+    --radius: 6px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; line-height: 1.5; }
+
+  .layout { display: flex; gap: 0; min-height: 100vh; }
+  .sidebar { width: 200px; background: var(--surface); border-right: 1px solid var(--border); padding: 16px 0; flex-shrink: 0; }
+  .sidebar-item { padding: 8px 16px; color: var(--text-muted); cursor: pointer; font-size: 13px; }
+  .sidebar-item.active { color: var(--text); background: var(--surface-raised); border-right: 2px solid var(--accent); }
+  .content { flex: 1; padding: 24px; max-width: 900px; overflow-y: auto; }
+
+  .page-title { font-size: 16px; font-weight: 600; color: var(--text); margin-bottom: 20px; }
+
+  /* Section */
+  .section { margin-bottom: 24px; }
+  .section-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  .section-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-muted); }
+  .section-count { font-size: 11px; color: var(--text-muted); background: var(--surface-raised); border-radius: 10px; padding: 0 7px; }
+
+  /* Row */
+  .row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: var(--radius); cursor: pointer; border: 1px solid transparent; transition: background 0.1s, border-color 0.1s; }
+  .row:hover { background: var(--surface); border-color: var(--border); }
+  .row.expanded { background: var(--surface); border-color: var(--border); border-radius: var(--radius) var(--radius) 0 0; border-bottom: none; }
+
+  .row-expand { flex: 1; min-width: 0; }
+  .row-title { font-size: 13px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row-meta { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+  .row-meta-text { font-size: 11px; color: var(--text-muted); }
+
+  .row-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+  /* Detail panel */
+  .row-detail { background: var(--surface); border: 1px solid var(--border); border-top: none; border-radius: 0 0 var(--radius) var(--radius); padding: 10px 10px 10px 10px; margin-bottom: 4px; }
+  .row-detail-text { font-size: 12px; color: var(--text-muted); line-height: 1.5; }
+  .row-detail-actions { display: flex; gap: 6px; margin-top: 8px; }
+
+  /* Badges */
+  .badge { display: inline-flex; align-items: center; font-size: 10px; font-weight: 600; letter-spacing: 0.04em; padding: 1px 6px; border-radius: 4px; flex-shrink: 0; }
+  .badge-p1 { background: rgba(231,76,60,0.18); color: #e74c3c; }
+  .badge-p2 { background: rgba(231,111,81,0.18); color: #e76f51; }
+  .badge-p3 { background: rgba(76,175,130,0.18); color: #4caf82; }
+  .badge-item   { background: rgba(108,142,245,0.15); color: #6c8ef5; }
+  .badge-conv   { background: rgba(244,162,97,0.15);  color: #f4a261; }
+  .badge-dec    { background: rgba(76,175,130,0.15);  color: #4caf82; }
+  .badge-due-ok { background: rgba(76,175,130,0.12); color: #4caf82; }
+  .badge-due-warn { background: rgba(244,162,97,0.15); color: #f4a261; }
+  .badge-due-late { background: rgba(231,76,60,0.15); color: #e74c3c; }
+  .badge-flag   { background: rgba(231,76,60,0.15); color: #e74c3c; }
+
+  /* Buttons */
+  .btn { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-family: var(--font); padding: 3px 10px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface-raised); color: var(--text-muted); cursor: pointer; transition: color 0.1s, border-color 0.1s; white-space: nowrap; }
+  .btn:hover { color: var(--text); border-color: var(--accent); }
+  .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn-primary:hover { opacity: 0.85; }
+
+  /* Section overdue */
+  .section-overdue .section-title { color: #e74c3c; }
+  .section-overdue .section-header { border-bottom-color: rgba(231,76,60,0.3); }
+
+  .section-needs .section-title { color: var(--yellow); }
+  .section-needs .section-header { border-bottom-color: rgba(244,162,97,0.3); }
+</style>
+</head>
+<body>
+<div class="layout">
+  <div class="sidebar">
+    <div class="sidebar-item active">Morning brief</div>
+    <div class="sidebar-item">Brain dump</div>
+    <div class="sidebar-item">Evening brief</div>
+    <div class="sidebar-item">Weekly review</div>
+  </div>
+
+  <div class="content">
+    <div class="page-title">Thursday, April 3 &mdash; 3.5 hrs focus time</div>
+
+    <!-- Priorities -->
+    <div class="section">
+      <div class="section-header">
+        <span class="section-title">Priorities</span>
+        <span class="section-count">5</span>
+      </div>
+
+      <div class="row" onclick="toggle(this)">
+        <span class="badge badge-p1">P1</span>
+        <span class="badge badge-item">ITEM</span>
+        <div class="row-expand">
+          <div class="row-title">IS data migration validation — final sign-off needed</div>
+          <div class="row-meta">
+            <span class="badge badge-due-late">Overdue Apr 1</span>
+            <span class="row-meta-text">Elie</span>
+          </div>
+        </div>
+        <div class="row-actions">
+          <button class="btn">Done</button>
+          <button class="btn">→ Advisor</button>
+        </div>
+      </div>
+      <div class="row-detail" style="display:none">
+        <div class="row-detail-text">FSM completed migration script but sign-off is blocked on Elie reviewing the row count reconciliation report. This is gating the IS team training schedule.</div>
+        <div class="row-detail-actions">
+          <button class="btn btn-primary">Mark done</button>
+          <button class="btn">Defer</button>
+          <button class="btn">→ Advisor</button>
+        </div>
+      </div>
+
+      <div class="row" onclick="toggle(this)">
+        <span class="badge badge-p1">P1</span>
+        <span class="badge badge-conv">CONV</span>
+        <div class="row-expand">
+          <div class="row-title">Align with Todd on go-live timeline before board call</div>
+          <div class="row-meta">
+            <span class="badge badge-due-warn">Due today</span>
+            <span class="row-meta-text">with Todd</span>
+          </div>
+        </div>
+        <div class="row-actions">
+          <button class="btn">Nudge</button>
+          <button class="btn">→ Advisor</button>
+        </div>
+      </div>
+      <div class="row-detail" style="display:none">
+        <div class="row-detail-text">Todd has not confirmed the revised launch date. Board call is Friday. Needs to happen today or the board will get the wrong date.</div>
+        <div class="row-detail-actions">
+          <button class="btn btn-primary">Mark happened</button>
+          <button class="btn">Nudge sent</button>
+          <button class="btn">→ Advisor</button>
+        </div>
+      </div>
+
+      <div class="row" onclick="toggle(this)">
+        <span class="badge badge-p2">P2</span>
+        <span class="badge badge-item">ITEM</span>
+        <div class="row-expand">
+          <div class="row-title">QC user stories review — Renée deliverable</div>
+          <div class="row-meta">
+            <span class="badge badge-due-warn">Due today</span>
+            <span class="row-meta-text">Elie</span>
+          </div>
+        </div>
+        <div class="row-actions">
+          <button class="btn">Done</button>
+          <button class="btn">→ Advisor</button>
+        </div>
+      </div>
+      <div class="row-detail" style="display:none">
+        <div class="row-detail-text">Renée's QC user stories are expected today. No signal yet on whether they've been submitted. Worth a quick check before standup.</div>
+        <div class="row-detail-actions">
+          <button class="btn btn-primary">Mark done</button>
+          <button class="btn">→ Advisor</button>
+        </div>
+      </div>
+
+      <div class="row" onclick="toggle(this)">
+        <span class="badge badge-p2">P2</span>
+        <span class="badge badge-item">ITEM</span>
+        <div class="row-expand">
+          <div class="row-title">Basecamp: flow diagram update</div>
+          <div class="row-meta">
+            <span class="badge badge-due-ok">Due Apr 5</span>
+            <span class="row-meta-text">Elie</span>
+          </div>
+        </div>
+        <div class="row-actions">
+          <button class="btn">Done</button>
+          <button class="btn">→ Advisor</button>
+        </div>
+      </div>
+      <div class="row-detail" style="display:none">
+        <div class="row-detail-text">Flow diagram needs to reflect the revised no-case process before the FSM sync on Friday.</div>
+        <div class="row-detail-actions">
+          <button class="btn btn-primary">Mark done</button>
+          <button class="btn">→ Advisor</button>
+        </div>
+      </div>
+
+      <div class="row" onclick="toggle(this)">
+        <span class="badge badge-p3">P3</span>
+        <span class="badge badge-conv">CONV</span>
+        <div class="row-expand">
+          <div class="row-title">Confirm Andrew's training planning scope</div>
+          <div class="row-meta">
+            <span class="badge badge-due-ok">Nudge Apr 7</span>
+            <span class="row-meta-text">with Andrew</span>
+          </div>
+        </div>
+        <div class="row-actions">
+          <button class="btn">→ Advisor</button>
+        </div>
+      </div>
+      <div class="row-detail" style="display:none">
+        <div class="row-detail-text">Use case list reassigned to Andrew. Confirm scope covers ingestion testing scenarios.</div>
+        <div class="row-detail-actions">
+          <button class="btn btn-primary">Mark happened</button>
+          <button class="btn">Nudge sent</button>
+          <button class="btn">→ Advisor</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Flags -->
+    <div class="section">
+      <div class="section-header">
+        <span class="section-title">Flags</span>
+        <span class="section-count">2</span>
+      </div>
+
+      <div class="row" onclick="toggle(this)">
+        <span class="badge badge-flag">RISK</span>
+        <div class="row-expand">
+          <div class="row-title">Ken not engaged on data mapping — may delay reporting phase</div>
+          <div class="row-meta"><span class="row-meta-text">Stalled · 8 days</span></div>
+        </div>
+        <div class="row-actions"><button class="btn">→ Advisor</button></div>
+      </div>
+      <div class="row-detail" style="display:none">
+        <div class="row-detail-text">Ken has not responded to the data mapping request opened 8 days ago. Reporting dashboard spec cannot be finalized without his input.</div>
+        <div class="row-detail-actions"><button class="btn">→ Advisor</button></div>
+      </div>
+
+      <div class="row" onclick="toggle(this)">
+        <span class="badge badge-flag">RISK</span>
+        <div class="row-expand">
+          <div class="row-title">No-case process doc not started — FSM meeting Friday</div>
+          <div class="row-meta"><span class="badge badge-due-warn">Due Apr 5</span></div>
+        </div>
+        <div class="row-actions"><button class="btn">→ Advisor</button></div>
+      </div>
+      <div class="row-detail" style="display:none">
+        <div class="row-detail-text">FSM needs the no-case process documented before Friday's sync to configure the routing rules. Currently no owner and not started.</div>
+        <div class="row-detail-actions"><button class="btn btn-primary">Assign</button><button class="btn">→ Advisor</button></div>
+      </div>
+    </div>
+
+    <!-- Decisions to communicate -->
+    <div class="section">
+      <div class="section-header">
+        <span class="section-title">Decisions to communicate</span>
+        <span class="section-count">2</span>
+      </div>
+
+      <div class="row">
+        <span class="badge badge-dec">DEC</span>
+        <div class="row-expand">
+          <div class="row-title">Use case list ownership transferred to Andrew</div>
+          <div class="row-meta">
+            <span class="row-meta-text">Made Apr 3 &rarr; Bitty, Nathan</span>
+          </div>
+        </div>
+        <div class="row-actions">
+          <button class="btn">Context</button>
+          <button class="btn">Communicated</button>
+          <button class="btn">Not needed</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <span class="badge badge-dec">DEC</span>
+        <div class="row-expand">
+          <div class="row-title">Go-live date shifted to May 12</div>
+          <div class="row-meta">
+            <span class="row-meta-text">Made Apr 1 &rarr; Todd, Andrew, FSM</span>
+          </div>
+        </div>
+        <div class="row-actions">
+          <button class="btn">Context</button>
+          <button class="btn">Communicated</button>
+          <button class="btn">Not needed</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Meeting prep -->
+    <div class="section">
+      <div class="section-header">
+        <span class="section-title">Meeting prep</span>
+        <span class="section-count">2</span>
+      </div>
+
+      <div class="row" onclick="toggle(this)">
+        <div class="row-expand">
+          <div class="row-title">SF Weekly Sync — 10:00am &middot; FSM, Bitty, Nathan</div>
+          <div class="row-meta"><span class="row-meta-text">Click to see prep notes</span></div>
+        </div>
+      </div>
+      <div class="row-detail" style="display:none">
+        <div class="row-detail-text">
+          • Confirm migration validation sign-off status with FSM<br>
+          • Review no-case routing rules before Friday deadline<br>
+          • Get timeline confirmation for IS training block
+        </div>
+      </div>
+
+      <div class="row" onclick="toggle(this)">
+        <div class="row-expand">
+          <div class="row-title">1:1 with Andrew — 2:00pm</div>
+          <div class="row-meta"><span class="row-meta-text">Click to see prep notes</span></div>
+        </div>
+      </div>
+      <div class="row-detail" style="display:none">
+        <div class="row-detail-text">
+          • Confirm scope of training planning effort<br>
+          • Use case list transfer — set expectations on timeline
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+function toggle(row) {
+  const detail = row.nextElementSibling;
+  if (!detail || !detail.classList.contains('row-detail')) return;
+  const isOpen = detail.style.display !== 'none';
+  detail.style.display = isOpen ? 'none' : 'block';
+  row.classList.toggle('expanded', !isOpen);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<!--
+  Mockup B v3 — Subgrid: columns are defined once on .list-body,
+  all rows inherit the same tracks via grid-template-columns: subgrid.
+  Columns are perfectly aligned across all rows in a section.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Mockup B v3 — Subgrid</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface-raised: #22263a;
+    --border: #2a2f45;
+    --text: #e2e6f3;
+    --text-muted: #a0a8c4;
+    --accent: #6c8ef5;
+    --radius: 6px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; line-height: 1.5; }
+
+  /* Layout */
+  .layout { display: flex; min-height: 100vh; }
+  .sidebar { width: 200px; background: var(--surface); border-right: 1px solid var(--border); padding: 16px 0; flex-shrink: 0; }
+  .sidebar-item { padding: 8px 16px; color: var(--text-muted); cursor: pointer; font-size: 13px; }
+  .sidebar-item.active { color: var(--text); background: var(--surface-raised); border-right: 2px solid var(--accent); }
+  .content { flex: 1; padding: 24px; max-width: 960px; }
+
+  /* Page header */
+  .page-header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 24px; }
+  .page-title  { font-size: 16px; font-weight: 600; }
+  .page-meta   { font-size: 12px; color: var(--text-muted); }
+
+  /* Section container */
+  .list { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; margin-bottom: 20px; }
+
+  .list-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 12px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .list-header-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text); flex: 1; }
+  .list-header-count { font-size: 11px; color: var(--text-muted); }
+
+  /* THE GRID — defined once per section body.
+     Columns: [badge] [title] [person] [date] [actions]
+     badge and actions are auto (fit content); title grows; person and date are fixed. */
+  .list-body {
+    display: grid;
+    grid-template-columns: auto 1fr 120px 88px auto;
+  }
+
+  /* Each row spans all 5 columns and uses subgrid so its children
+     inherit the exact same track widths from .list-body above.
+     Two implicit row tracks: [main content] [optional note] */
+  .list-row {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+    gap: 0 8px;           /* column gap only; row gap handled by padding */
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border);
+    min-height: 36px;
+  }
+  .list-row:last-child { border-bottom: none; }
+  .list-row:hover { background: rgba(255,255,255,0.025); }
+
+  /* Urgency tints */
+  .row-overdue { background: rgba(231, 76,  60,  0.12); }
+  .row-overdue:hover { background: rgba(231, 76,  60,  0.16); }
+  .row-today   { background: rgba(244, 162, 97,  0.11); }
+  .row-today:hover   { background: rgba(244, 162, 97,  0.15); }
+
+  /* Note — lives inside .list-row, auto-placed on row 2, spans cols 2–5.
+     Column 1 (badge) stays empty → natural indent. No separator. */
+  .row-note {
+    grid-column: 2 / -1;
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.4;
+    padding-bottom: 4px;
+    align-self: start;
+  }
+
+  /* Badges */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    padding: 1px 6px;
+    border-radius: 3px;
+    white-space: nowrap;
+  }
+  .badge-item { background: rgba(108,142,245,0.18); color: #8aabff; }
+  .badge-conv { background: rgba(244,162,97, 0.18); color: #f4a261; }
+  .badge-dec  { background: rgba(76, 175,130, 0.18); color: #5dc99a; }
+  .badge-risk { background: rgba(231,76, 60,  0.18); color: #f06b5d; }
+  .badge-mtg  { background: rgba(160,168,196,0.12); color: #a0a8c4; }
+
+  /* Title column */
+  .row-title { font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+  /* Person column — right-aligned */
+  .chip { font-size: 11px; color: var(--text-muted); white-space: nowrap; text-align: right; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Date column — right-aligned, color-coded */
+  .row-date { font-size: 11px; font-weight: 600; text-align: right; white-space: nowrap; }
+  .row-date-overdue { color: #f06b5d; }
+  .row-date-today   { color: #f4a261; }
+  .row-date-soon    { color: #c8d0ea; }
+  .row-date-normal  { color: var(--text-muted); }
+
+  /* Actions column — buttons sit left-to-right, flush right */
+  .row-actions { display: flex; gap: 4px; justify-content: flex-end; }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    font-size: 11px;
+    font-family: var(--font);
+    padding: 2px 9px;
+    border-radius: var(--radius);
+    border: 1px solid #3a4060;
+    background: var(--surface-raised);
+    color: #c0c8e4;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 0.1s, border-color 0.1s;
+  }
+  .btn:hover { color: var(--text); border-color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="layout">
+  <div class="sidebar">
+    <div class="sidebar-item active">Morning brief</div>
+    <div class="sidebar-item">Brain dump</div>
+    <div class="sidebar-item">Evening brief</div>
+    <div class="sidebar-item">Weekly review</div>
+  </div>
+
+  <div class="content">
+    <div class="page-header">
+      <div class="page-title">Thursday, April 3</div>
+      <div class="page-meta">3.5 hrs focus &middot; 2 meetings</div>
+    </div>
+
+    <!-- Priorities -->
+    <div class="list">
+      <div class="list-header">
+        <span class="list-header-title">Priorities</span>
+        <span class="list-header-count">5</span>
+      </div>
+      <div class="list-body">
+        <div class="list-row row-overdue">
+          <span class="badge badge-item">ITEM</span>
+          <span class="row-title">IS data migration validation — final sign-off needed</span>
+          <span class="chip">Elie</span>
+          <span class="row-date row-date-overdue">Overdue Apr 1</span>
+          <div class="row-actions">
+            <button class="btn">Done</button>
+            <button class="btn">→ Advisor</button>
+          </div>
+          <div class="row-note">Blocks IS training schedule. FSM waiting on row count sign-off.</div>
+        </div>
+
+        <div class="list-row row-today">
+          <span class="badge badge-conv">CONV</span>
+          <span class="row-title">Align with Todd on go-live timeline before board call</span>
+          <span class="chip">Todd</span>
+          <span class="row-date row-date-today">Today</span>
+          <div class="row-actions">
+            <button class="btn">Nudge</button>
+            <button class="btn">→ Advisor</button>
+          </div>
+        </div>
+
+        <div class="list-row row-today">
+          <span class="badge badge-item">ITEM</span>
+          <span class="row-title">QC user stories review — Renée deliverable</span>
+          <span class="chip">Elie</span>
+          <span class="row-date row-date-today">Today</span>
+          <div class="row-actions">
+            <button class="btn">Done</button>
+            <button class="btn">→ Advisor</button>
+          </div>
+        </div>
+
+        <div class="list-row">
+          <span class="badge badge-item">ITEM</span>
+          <span class="row-title">Basecamp: flow diagram update</span>
+          <span class="chip">Elie</span>
+          <span class="row-date row-date-soon">Apr 5</span>
+          <div class="row-actions">
+            <button class="btn">Done</button>
+            <button class="btn">→ Advisor</button>
+          </div>
+        </div>
+
+        <div class="list-row">
+          <span class="badge badge-conv">CONV</span>
+          <span class="row-title">Confirm Andrew's training planning scope</span>
+          <span class="chip">Andrew</span>
+          <span class="row-date row-date-normal">Nudge Apr 7</span>
+          <div class="row-actions">
+            <button class="btn">→ Advisor</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Flags -->
+    <div class="list">
+      <div class="list-header">
+        <span class="list-header-title">Flags</span>
+        <span class="list-header-count">2</span>
+      </div>
+      <div class="list-body">
+        <div class="list-row row-overdue">
+          <span class="badge badge-risk">RISK</span>
+          <span class="row-title">Ken not engaged on data mapping — may delay reporting phase</span>
+          <span class="chip"></span>
+          <span class="row-date row-date-overdue">Stalled 8d</span>
+          <div class="row-actions"><button class="btn">→ Advisor</button></div>
+          <div class="row-note">Reporting dashboard spec blocked. No response to request opened 8 days ago.</div>
+        </div>
+
+        <div class="list-row row-today">
+          <span class="badge badge-risk">RISK</span>
+          <span class="row-title">No-case process doc not started — FSM meeting Friday</span>
+          <span class="chip"></span>
+          <span class="row-date row-date-today">Apr 5</span>
+          <div class="row-actions"><button class="btn">→ Advisor</button></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Decisions -->
+    <div class="list">
+      <div class="list-header">
+        <span class="list-header-title">Decisions to communicate</span>
+        <span class="list-header-count">2</span>
+      </div>
+      <div class="list-body">
+        <div class="list-row">
+          <span class="badge badge-dec">DEC</span>
+          <span class="row-title">Use case list ownership transferred to Andrew</span>
+          <span class="chip">Bitty, Nathan</span>
+          <span class="row-date row-date-normal">Apr 3</span>
+          <div class="row-actions">
+            <button class="btn">Context</button>
+            <button class="btn">✓ Done</button>
+            <button class="btn">✕ N/A</button>
+          </div>
+        </div>
+
+        <div class="list-row">
+          <span class="badge badge-dec">DEC</span>
+          <span class="row-title">Go-live date shifted to May 12</span>
+          <span class="chip">Todd, Andrew, FSM</span>
+          <span class="row-date row-date-normal">Apr 1</span>
+          <div class="row-actions">
+            <button class="btn">Context</button>
+            <button class="btn">✓ Done</button>
+            <button class="btn">✕ N/A</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Meeting prep -->
+    <div class="list">
+      <div class="list-header">
+        <span class="list-header-title">Meeting prep</span>
+        <span class="list-header-count">2</span>
+      </div>
+      <div class="list-body">
+        <div class="list-row">
+          <span class="badge badge-mtg">MTG</span>
+          <span class="row-title">SF Weekly Sync</span>
+          <span class="chip">FSM &middot; Bitty &middot; Nathan</span>
+          <span class="row-date row-date-soon">10:00</span>
+          <div class="row-actions"><button class="btn">Notes ▾</button></div>
+          <div class="row-note">&bull; Sign-off status &nbsp;&bull; No-case routing rules &nbsp;&bull; IS training timeline</div>
+        </div>
+
+        <div class="list-row">
+          <span class="badge badge-mtg">MTG</span>
+          <span class="row-title">1:1 with Andrew</span>
+          <span class="chip">Andrew</span>
+          <span class="row-date row-date-soon">14:00</span>
+          <div class="row-actions"><button class="btn">Notes ▾</button></div>
+          <div class="row-note">&bull; Confirm training planning scope &nbsp;&bull; Use case list handoff expectations</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>
