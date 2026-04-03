@@ -452,6 +452,118 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
 .flag-card.stalled_conversation { border-left-color: var(--yellow); }
 .flag-card.basecamp_due { border-left-color: var(--accent); }
 
+/* Weekly review */
+
+.weekly-overdue-section {
+  border: 1px solid rgba(231, 81, 81, 0.35);
+  border-radius: var(--radius);
+  background: rgba(231, 81, 81, 0.05);
+  margin-bottom: 8px;
+}
+
+.weekly-overdue-section .section-header {
+  border-bottom: 1px solid rgba(231, 81, 81, 0.2);
+}
+
+.weekly-needs-input-section {
+  border: 1px solid rgba(231, 111, 81, 0.35);
+  border-radius: var(--radius);
+  background: rgba(231, 111, 81, 0.05);
+  margin-bottom: 8px;
+}
+
+.weekly-needs-input-section .section-header {
+  border-bottom: 1px solid rgba(231, 111, 81, 0.2);
+}
+
+.weekly-needs-input-row {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.weekly-needs-input-row:last-child { border-bottom: none; }
+
+.weekly-needs-reason {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin: 4px 0 6px;
+  line-height: 1.4;
+}
+
+.week-day-header {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  padding: 6px 0 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+
+.week-day-gap { height: 10px; }
+
+.weekly-row {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.weekly-row:last-child { border-bottom: none; }
+
+.weekly-row-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.weekly-row-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  flex: 1;
+  min-width: 0;
+}
+
+.weekly-row-owner {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.weekly-row-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+.reschedule-form {
+  margin-top: 8px;
+  padding: 10px 0 4px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.reschedule-form input[type="date"],
+.reschedule-form input[type="text"] {
+  font-size: 12px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  padding: 5px 10px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.reschedule-form-actions {
+  display: flex;
+  gap: 6px;
+}
+
 /* Filed summary */
 
 .filed-summary {

@@ -341,6 +341,18 @@ def get_recent_decisions(days: int = 7) -> list[dict]:
     return [_parse_decision_page(p) for p in pages]
 
 
+def get_item(page_id: str) -> dict:
+    """Fetch a single Items DB page by ID and return it as a flat dict."""
+    page = _get(f"pages/{page_id}")
+    return _parse_item_page(page)
+
+
+def get_conversation(page_id: str) -> dict:
+    """Fetch a single Conversations DB page by ID and return it as a flat dict."""
+    page = _get(f"pages/{page_id}")
+    return _parse_conversation_page(page)
+
+
 def get_decision(page_id: str) -> dict:
     """Fetch a single Decisions DB page by ID and return it as a flat dict."""
     page = _get(f"pages/{page_id}")
@@ -737,6 +749,7 @@ def update_conversation(page_id: str, changes: dict) -> None:
         "status":     lambda v: ("Status",      _prop_select(v)),
         "notes":      lambda v: ("Notes",       _prop_rich_text(v)),
         "nudge_date": lambda v: ("Nudge date",  _prop_date(v)),
+        "due_by":     lambda v: ("Due by",      _prop_date(v)),
         "outcome":    lambda v: ("Outcome",     _prop_rich_text(v)),
     }
     properties = {}

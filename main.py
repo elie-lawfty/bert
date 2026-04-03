@@ -355,6 +355,60 @@ def api_decision_context(decision_id: str):
 
 
 # ---------------------------------------------------------------------------
+# Reschedule
+# ---------------------------------------------------------------------------
+
+@app.route("/api/reschedule", methods=["POST"])
+def api_reschedule():
+    """
+    Reschedule an item or conversation: update the due date and append a note.
+
+    Expected JSON body:
+      {
+        "notion_id":    str,
+        "type":         "item" | "conversation",
+        "current_date": str,   # ISO date being replaced (for the note)
+        "new_date":     str,   # ISO date to set
+        "reason":       str    # optional reason text
+      }
+
+    Fetches the current record to preserve existing notes, appends a reschedule
+    note in the format "[Rescheduled YYYY-MM-DD → YYYY-MM-DD: reason]", and
+    writes back the new due date + updated notes.
+    """
+    body = request.get_json(force=True, silent=True) or {}
+    notion_id = body.get("notion_id", "").strip()
+    entity_type = body.get("type", "").strip()
+    current_date = body.get("current_date", "")
+    new_date = body.get("new_date", "").strip()
+    reason = body.get("reason", "").strip()
+
+    if not notion_id or not entity_type or not new_date:
+        return jsonify({"error": "notion_id, type, and new_date are required"}), 400
+    if entity_type not in ("item", "conversation"):
+        return jsonify({"error": "type must be item or conversation"}), 400
+
+    note_suffix = f"\n[Rescheduled {current_date} → {new_date}"
+    if reason:
+        note_suffix += f": {reason}"
+    note_suffix += "]"
+
+    try:
+        if entity_type == "item":
+            record = notion_client.get_item(notion_id)
+            new_notes = (record.get("notes") or "") + note_suffix
+            notion_client.update_item(notion_id, {"due": new_date, "notes": new_notes})
+        else:
+            record = notion_client.get_conversation(notion_id)
+            new_notes = (record.get("notes") or "") + note_suffix
+            notion_client.update_conversation(notion_id, {"due_by": new_date, "notes": new_notes})
+        return jsonify({"ok": True})
+    except Exception as exc:
+        logger.error("/api/reschedule failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+# ---------------------------------------------------------------------------
 # Calendar
 # ---------------------------------------------------------------------------
 

@@ -462,6 +462,49 @@ async function loadWeeklyReview(force = false) {
   }
 }
 
+function formatWeekDay(isoDate) {
+  if (!isoDate) return "No date";
+  const d = new Date(isoDate + "T00:00:00");
+  const today = new Date(); today.setHours(0,0,0,0);
+  const diff = Math.round((d - today) / 86400000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Tomorrow";
+  return d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+}
+
+function renderWeeklyItem(item, showReschedule = true) {
+  const entityClass = `filed-entity-${escapeHtml(item.type)}`;
+  const canReschedule = showReschedule && item.date && item.type !== "decision";
+  const safeId = escapeHtml(item.notion_id);
+  const safeType = escapeHtml(item.type);
+  const safeDate = escapeHtml(item.date || "");
+  const today = new Date().toISOString().split("T")[0];
+
+  return `
+    <div class="weekly-row" id="weekly-row-${safeId}">
+      <div class="weekly-row-main">
+        <span class="filed-entity-badge ${entityClass}">${escapeHtml(ENTITY_LABELS[item.type] || item.type)}</span>
+        <span class="weekly-row-title">${escapeHtml(item.title)}</span>
+        ${item.owner ? `<span class="weekly-row-owner">${escapeHtml(item.owner)}</span>` : ""}
+      </div>
+      <div class="weekly-row-actions">
+        ${canReschedule ? `<button class="btn btn-ghost btn-sm" onclick="toggleRescheduleForm('${safeId}')">Reschedule</button>` : ""}
+        ${advisorBtn(`Re: "${item.title}": `)}
+      </div>
+      ${canReschedule ? `
+        <div class="reschedule-form" id="reschedule-form-${safeId}" style="display:none">
+          <input type="date" id="reschedule-date-${safeId}" value="${safeDate}" min="${today}">
+          <input type="text" id="reschedule-reason-${safeId}" placeholder="Reason for rescheduling…">
+          <div class="reschedule-form-actions">
+            <button class="btn btn-primary btn-sm" onclick="submitReschedule('${safeId}', '${safeType}', '${safeDate}')">Confirm</button>
+            <button class="btn btn-ghost btn-sm" onclick="toggleRescheduleForm('${safeId}')">Cancel</button>
+          </div>
+        </div>
+      ` : ""}
+    </div>
+  `;
+}
+
 function renderWeeklyReview(review) {
   const panel = document.getElementById("weekly-panel");
   if (review.error) {
@@ -480,62 +523,84 @@ function renderWeeklyReview(review) {
     </div>
   `;
 
-  // Coming up
-  if (review.coming_up?.length) {
-    html += `
-      <div class="section">
-        <div class="section-header">
-          <span class="section-title">Coming up — next 14 days</span>
-          <span class="section-count">${review.coming_up.length}</span>
-        </div>
-    `;
-    for (const item of review.coming_up) {
-      const entityClass = `filed-entity-${escapeHtml(item.type)}`;
-      html += `
-        <div class="card">
-          <div class="card-title">
-            <span class="filed-entity-badge ${entityClass}">${escapeHtml(ENTITY_LABELS[item.type] || item.type)}</span>
-            ${escapeHtml(item.title)}
-          </div>
-          <div class="card-meta">
-            <span>${escapeHtml(item.date_label || item.date || "")}</span>
-            ${item.owner ? `<span>${escapeHtml(item.owner)}</span>` : ""}
-          </div>
-        </div>
-      `;
-    }
-    html += `</div>`;
-  } else {
-    html += `<div class="section"><div class="empty-state" style="padding:16px">Nothing due in the next 14 days.</div></div>`;
-  }
-
-  // Needs input
+  // Needs input — top, emphasized
   if (review.needs_input?.length) {
     html += `
-      <div class="section">
+      <div class="section weekly-needs-input-section">
         <div class="section-header">
-          <span class="section-title">Needs your input</span>
+          <span class="section-title">⚠ Needs your input</span>
           <span class="section-count">${review.needs_input.length}</span>
         </div>
     `;
     for (const item of review.needs_input) {
       const entityClass = `filed-entity-${escapeHtml(item.type)}`;
       html += `
-        <div class="card flag-card">
-          <div class="card-title">
+        <div class="weekly-needs-input-row" id="weekly-row-${escapeHtml(item.notion_id)}">
+          <div class="weekly-row-main">
             <span class="filed-entity-badge ${entityClass}">${escapeHtml(ENTITY_LABELS[item.type] || item.type)}</span>
-            ${escapeHtml(item.title)}
+            <span class="weekly-row-title">${escapeHtml(item.title)}</span>
           </div>
-          <div class="card-notes">${escapeHtml(item.reason)}</div>
+          <div class="weekly-needs-reason">${escapeHtml(item.reason)}</div>
+          <div class="weekly-row-actions">${advisorBtn(`Re: "${item.title}": `)}</div>
         </div>
       `;
     }
     html += `</div>`;
-  } else {
-    html += `<div class="section"><div class="empty-state" style="padding:16px">Everything looks well-defined.</div></div>`;
+  }
+
+  // Split coming_up into overdue vs upcoming
+  const todayStr = new Date().toISOString().split("T")[0];
+  const overdueItems = (review.coming_up || []).filter(i => i.date && i.date < todayStr);
+  const upcomingItems = (review.coming_up || []).filter(i => !i.date || i.date >= todayStr);
+
+  // Overdue
+  if (overdueItems.length) {
+    html += `
+      <div class="section weekly-overdue-section">
+        <div class="section-header">
+          <span class="section-title">⚠ Overdue</span>
+          <span class="section-count">${overdueItems.length}</span>
+        </div>
+    `;
+    let lastDay = null;
+    for (const item of overdueItems) {
+      const dayKey = item.date || "";
+      if (dayKey !== lastDay) {
+        if (lastDay !== null) html += `<div class="week-day-gap"></div>`;
+        html += `<div class="week-day-header">${escapeHtml(formatWeekDay(dayKey))}</div>`;
+        lastDay = dayKey;
+      }
+      html += renderWeeklyItem(item);
+    }
+    html += `</div>`;
+  }
+
+  // Coming up — grouped by day
+  if (upcomingItems.length) {
+    html += `
+      <div class="section">
+        <div class="section-header">
+          <span class="section-title">Coming up — next 14 days</span>
+          <span class="section-count">${upcomingItems.length}</span>
+        </div>
+    `;
+    let lastDay = null;
+    for (const item of upcomingItems) {
+      const dayKey = item.date || "";
+      if (dayKey !== lastDay) {
+        if (lastDay !== null) html += `<div class="week-day-gap"></div>`;
+        html += `<div class="week-day-header">${escapeHtml(formatWeekDay(dayKey))}</div>`;
+        lastDay = dayKey;
+      }
+      html += renderWeeklyItem(item);
+    }
+    html += `</div>`;
+  } else if (!overdueItems.length) {
+    html += `<div class="section"><div class="empty-state" style="padding:16px">Nothing due in the next 14 days.</div></div>`;
   }
 
   panel.innerHTML = html;
+  attachAdvisorButtons(panel);
 }
 
 // ---------------------------------------------------------------------------
@@ -932,6 +997,26 @@ async function markDecisionCommunicated(id) {
     if (card) card.remove();
   } catch (err) {
     alert(`Failed to update: ${err.message}`);
+  }
+}
+
+function toggleRescheduleForm(id) {
+  const form = document.getElementById(`reschedule-form-${id}`);
+  if (form) form.style.display = form.style.display === "none" ? "block" : "none";
+}
+
+async function submitReschedule(id, type, currentDate) {
+  const newDate = document.getElementById(`reschedule-date-${id}`)?.value;
+  const reason = document.getElementById(`reschedule-reason-${id}`)?.value.trim() || "";
+  if (!newDate) return;
+  try {
+    await api("/api/reschedule", {
+      method: "POST",
+      body: JSON.stringify({ notion_id: id, type, current_date: currentDate, new_date: newDate, reason }),
+    });
+    loadWeeklyReview(true);
+  } catch (err) {
+    alert(`Failed to reschedule: ${err.message}`);
   }
 }
 

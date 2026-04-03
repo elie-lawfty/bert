@@ -15,6 +15,9 @@ Items are roughly ordered by priority within each section.
 
 ## Features
 
+### Dashboard layout — explore alternatives to card view
+The card layout uses too much vertical space and makes it difficult to scan information quickly, particularly in the weekly review and briefs. Explore denser alternatives: a table/list row layout (title + badges + meta inline), a timeline view for the weekly tab, or a hybrid where cards are used only for items needing action and rows for everything else. Goal: fit more context on screen, make it easier to parse at a glance without losing the ability to act inline.
+
 ### Advisor conversation tabs and history
 Allow multiple named advisor conversations to run in parallel, accessible via tabs within the sidebar. Each session is independent (separate message history, separate Notion context snapshot). A history panel lists past sessions by date/topic so Elie can hop back to a previous conversation without losing context. UX/tab design to be figured out at implementation time — key requirements: switching sessions is instant (no re-fetch), history is browsable, and the active session is always visible.
 
