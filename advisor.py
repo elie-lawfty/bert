@@ -123,11 +123,17 @@ def send_message(user_text: str) -> dict:
             ack = f"Done — {description}."
             _session["history"].append({"role": "assistant", "content": ack})
             return {"message": ack, "pending_action": None}
-        elif normalised in _REJECT_WORDS or any(normalised.startswith(w) for w in _REJECT_WORDS):
+        elif normalised in _REJECT_WORDS:
+            # Pure rejection — cancel immediately without calling Claude
             _session["pending_action"] = None
             ack = "Cancelled."
             _session["history"].append({"role": "assistant", "content": ack})
             return {"message": ack, "pending_action": None}
+        elif any(normalised.startswith(w) for w in _REJECT_WORDS):
+            # Starts with a reject word but has additional instructions (e.g. "don't re-assign, mark as deferred")
+            # Cancel the proposed action and fall through to Claude so it can handle the redirect
+            _session["history"].append({"role": "system", "content": "[Proposed action cancelled — user redirected with new instructions.]"})
+            _session["pending_action"] = None
         # Otherwise pass through — user is clarifying or redirecting
 
     # Build history text for prompt
