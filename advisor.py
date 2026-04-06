@@ -120,7 +120,7 @@ def send_message(user_text: str) -> dict:
             _execute_action(pending)
             description = pending["description"]
             _session["pending_action"] = None
-            ack = f"Done — {description}."
+            ack = _generate_action_ack(description)
             _session["history"].append({"role": "assistant", "content": ack})
             return {"message": ack, "pending_action": None}
         elif normalised in _REJECT_WORDS:
@@ -189,6 +189,42 @@ def send_message(user_text: str) -> dict:
 # ---------------------------------------------------------------------------
 # Action execution
 # ---------------------------------------------------------------------------
+
+def _generate_action_ack(description: str) -> str:
+    """
+    Lightweight Claude call to acknowledge a completed action.
+
+    Only passes the last few conversation turns — no Notion context — so Claude
+    can surface any follow-up steps the user mentioned without having enough
+    data to generate a full brief.  Falls back to a canned ack on failure.
+    """
+    recent = _session["history"][-8:]
+    history_text = "\n".join(f"{m['role'].capitalize()}: {m['content']}" for m in recent)
+
+    client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+    try:
+        response = client.messages.create(
+            model="claude-opus-4-6",
+            max_tokens=150,
+            system=(
+                "You are a concise assistant. An action was just executed. "
+                "Respond in 1–2 sentences: confirm what was done, and if the recent "
+                "conversation shows the user had follow-up steps planned, ask for the next one. "
+                "Do not generate summaries, briefings, or lists."
+            ),
+            messages=[{
+                "role": "user",
+                "content": (
+                    f"Action just executed: {description}\n\n"
+                    f"Recent conversation:\n{history_text}"
+                ),
+            }],
+        )
+        return response.content[0].text.strip()
+    except Exception as exc:
+        logger.warning("Advisor: ack generation failed: %s", exc)
+        return f"Done — {description}."
+
 
 def _execute_action(action: dict) -> None:
     """

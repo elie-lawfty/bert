@@ -18,6 +18,18 @@ Items are roughly ordered by priority within each section.
 ### Dashboard layout — explore alternatives to card view
 The card layout uses too much vertical space and makes it difficult to scan information quickly, particularly in the weekly review and briefs. Explore denser alternatives: a table/list row layout (title + badges + meta inline), a timeline view for the weekly tab, or a hybrid where cards are used only for items needing action and rows for everything else. Goal: fit more context on screen, make it easier to parse at a glance without losing the ability to act inline.
 
+### Roadmap overview tab
+A new "Overview" tab that gives a high-level timeline view of the project — not a Gantt chart, but a lightweight week-by-week layout that groups items by category/scope bucket (e.g. "IS Training", "Data Mapping", "Go-Live Prep") and shows where each bucket lands across upcoming weeks.
+
+Key elements:
+- **Scope buckets**: items grouped by a high-level category derived from their titles/tags; the grouping logic can be Claude-assisted at generation time (same pattern as briefs)
+- **Week columns**: horizontal bands for the next 4–8 weeks; each bucket shows roughly which week(s) its items are concentrated in
+- **Blockers and dependencies**: items flagged as blocking other buckets get a visual indicator (e.g. a marker or highlighted row); dependencies between buckets surfaced as brief annotations
+- **Stall signals**: overdue or stalled items within a bucket are visually distinct so it's obvious which buckets are at risk
+- **No hard scheduling**: this is a read-only orientation view, not a scheduling tool — the goal is situational awareness ("we're in week 3 of the data mapping phase, go-live prep starts in 2 weeks, but IS training is blocked")
+
+Generation pattern: a `/api/overview` endpoint that calls Claude with all items + conversations + context page, asking it to group into buckets, assign to week ranges, and surface cross-bucket blockers. Cached like briefs, refreshable on demand. Rendered client-side using the same dense list layout, with week headers as the primary grouping and scope buckets as sub-sections within each week.
+
 ### Advisor conversation tabs and history
 Allow multiple named advisor conversations to run in parallel, accessible via tabs within the sidebar. Each session is independent (separate message history, separate Notion context snapshot). A history panel lists past sessions by date/topic so Elie can hop back to a previous conversation without losing context. UX/tab design to be figured out at implementation time — key requirements: switching sessions is instant (no re-fetch), history is browsable, and the active session is always visible.
 
