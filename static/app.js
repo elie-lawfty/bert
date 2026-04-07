@@ -89,10 +89,13 @@ function activateTab(tabName) {
     panel.classList.toggle("active", panel.id === `${tabName}-panel`);
   });
 
+  document.getElementById("advisor-sidebar").style.display = tabName === "overview" ? "none" : "";
+
   if (tabName === "morning") loadMorningBrief(false);
   if (tabName === "evening") loadEveningBrief(false);
   if (tabName === "brain-dump") loadWaitingItems();
   if (tabName === "weekly") loadWeeklyReview(false);
+  if (tabName === "overview") loadOverview(false);
 }
 
 function autoSelectTab() {
@@ -131,6 +134,9 @@ function renderBriefEmpty(panel, type) {
   } else if (type === "weekly") {
     label = "weekly review";
     refreshUrl = "/api/refresh-weekly";
+  } else if (type === "overview") {
+    label = "roadmap overview";
+    refreshUrl = "/api/refresh-overview";
   } else {
     label = "evening brief";
     refreshUrl = "/api/refresh-evening";
@@ -138,7 +144,7 @@ function renderBriefEmpty(panel, type) {
   panel.innerHTML = `
     <div class="empty-state brief-empty">
       <p>No ${label} for today yet.</p>
-      <button class="btn btn-primary" onclick="${type === 'weekly' ? 'loadWeeklyReview(true)' : `generateBrief('${type}')`}">Generate ${label}</button>
+      <button class="btn btn-primary" onclick="${type === 'weekly' ? 'loadWeeklyReview(true)' : type === 'overview' ? 'loadOverview(true)' : `generateBrief('${type}')`}">Generate ${label}</button>
     </div>
   `;
 }
@@ -531,6 +537,154 @@ function renderWeeklyReview(review) {
 
   panel.innerHTML = html;
   attachAdvisorButtons(panel);
+}
+
+// ---------------------------------------------------------------------------
+// Roadmap Overview
+// ---------------------------------------------------------------------------
+
+async function loadOverview(force = false) {
+  const panel = document.getElementById("overview-panel");
+  showLoading(panel);
+  try {
+    const overview = await api(force ? "/api/refresh-overview" : "/api/overview");
+    if (overview.status === "no_cache") {
+      renderBriefEmpty(panel, "overview");
+      return;
+    }
+    renderOverview(overview);
+  } catch (err) {
+    panel.innerHTML = `<div class="empty-state">Failed to load overview: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function renderOverview(overview) {
+  const panel = document.getElementById("overview-panel");
+  if (overview.error) {
+    panel.innerHTML = `<div class="empty-state">Error: ${escapeHtml(overview.error)}</div>`;
+    return;
+  }
+
+  const weeks = overview.weeks || [];
+  const buckets = overview.buckets || [];
+  const generatedAt = overview._generated_at ? fmt(overview._generated_at) : "just now";
+  const todayStr = new Date().toISOString().split("T")[0];
+
+  // Determine which week column index is "current" (today falls within its range)
+  const currentWeekIdx = weeks.findIndex(w => todayStr >= w.start && todayStr <= w.end);
+
+  const statusLabel = { on_track: "On Track", at_risk: "At Risk", blocked: "Blocked" };
+
+  // Build ruler
+  let rulerCols = `<div class="ruler-bucket-col">Scope bucket</div>`;
+  weeks.forEach((w, i) => {
+    const cls = i === currentWeekIdx ? " week-current" : "";
+    rulerCols += `<div class="ruler-week-col${cls}">${escapeHtml(w.label)}</div>`;
+  });
+
+  // Build swimlanes
+  let lanesHtml = "";
+  for (const bucket of buckets) {
+    const status = bucket.status || "on_track";
+    const fillCls = `fill-${status.replace("_", "-")}`;
+    const dotCls = `dot-${status.replace("_", "-")}`;
+    const badgeCls = `status-${status.replace("_", "-")}`;
+    const counts = bucket.week_counts || Array(weeks.length).fill(0);
+
+    // Grid lines
+    let gridCols = "";
+    weeks.forEach((_, i) => {
+      const cls = i === currentWeekIdx ? " col-current" : "";
+      gridCols += `<div class="lane-grid-col${cls}"></div>`;
+    });
+
+    // Bar cells — determine run start/end for rounded corners
+    let barCells = "";
+    counts.forEach((count, i) => {
+      if (!count) {
+        barCells += `<div class="bar-cell-empty"></div>`;
+        return;
+      }
+      const prevEmpty = !counts[i - 1];
+      const nextEmpty = !counts[i + 1];
+      let roundCls = "";
+      if (prevEmpty && nextEmpty) roundCls = "bar-fill-only";
+      else if (prevEmpty) roundCls = "bar-fill-start";
+      else if (nextEmpty) roundCls = "bar-fill-end";
+      barCells += `
+        <div class="bar-cell">
+          <div class="bar-fill ${fillCls} ${roundCls}"></div>
+          <span class="bar-dot ${dotCls}">${count}</span>
+        </div>`;
+    });
+
+    // Bullets — bold the leading date prefix (text before the first colon)
+    const bulletsHtml = (bucket.bullets || []).map(b => {
+      const colon = b.indexOf(":");
+      const text = colon > 0 && colon <= 25
+        ? `<strong>${escapeHtml(b.slice(0, colon))}</strong>${escapeHtml(b.slice(colon))}`
+        : escapeHtml(b);
+      return `<div class="lane-bullet">${text}</div>`;
+    }).join("");
+
+    lanesHtml += `
+      <div class="swimlane">
+        <div class="lane-info">
+          <div class="lane-name">${escapeHtml(bucket.name)}</div>
+          <div class="lane-status-badge ${badgeCls}">
+            <span class="lane-status-dot"></span>
+            ${escapeHtml(statusLabel[status] || status)}
+          </div>
+          <div class="lane-count"><strong>${bucket.item_count || 0}</strong> items</div>
+          <div class="lane-desc">${escapeHtml(bucket.description || "")}</div>
+        </div>
+        <div class="lane-timeline">
+          <div class="lane-grid">${gridCols}</div>
+          <div class="lane-bar-row">${barCells}</div>
+          <div class="lane-bullets">${bulletsHtml}</div>
+        </div>
+      </div>`;
+  }
+
+  // Legend
+  const legend = `
+    <div class="overview-legend">
+      <div class="legend-item">
+        <span class="legend-swatch" style="background:rgba(76,175,130,0.3);border:1px solid rgba(76,175,130,0.5)"></span>
+        On Track
+      </div>
+      <div class="legend-item">
+        <span class="legend-swatch" style="background:rgba(230,169,58,0.28);border:1px solid rgba(230,169,58,0.5)"></span>
+        At Risk
+      </div>
+      <div class="legend-item">
+        <span class="legend-swatch" style="background:rgba(224,92,92,0.25);border:1px solid rgba(224,92,92,0.5)"></span>
+        Blocked
+      </div>
+      <div style="width:1px;height:14px;background:var(--border);flex-shrink:0"></div>
+      <div class="legend-item">
+        <span style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:rgba(76,175,130,0.25);color:var(--green);font-size:9px;font-weight:700;flex-shrink:0">3</span>
+        &nbsp;Items due that week
+      </div>
+    </div>`;
+
+  panel.innerHTML = `
+    <div class="overview-header">
+      <div>
+        <div class="overview-title">Roadmap Overview</div>
+        <div class="overview-sub">8-week lookahead · ${weeks.length ? escapeHtml(weeks[0].label) + " – " + escapeHtml(weeks[weeks.length - 1].label) : ""}</div>
+      </div>
+      <div class="overview-meta">
+        <span>Generated ${escapeHtml(generatedAt)}</span>
+        <button class="btn btn-ghost btn-sm" onclick="loadOverview(true)">Refresh</button>
+      </div>
+    </div>
+    <div class="timeline-container">
+      <div class="timeline-ruler">${rulerCols}</div>
+      <div class="lanes-wrap">${lanesHtml}</div>
+    </div>
+    ${legend}
+  `;
 }
 
 // ---------------------------------------------------------------------------

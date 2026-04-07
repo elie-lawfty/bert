@@ -1206,6 +1206,344 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
 }
 
 /* ---------------------------------------------------------------------------
+   Roadmap overview — swimlane timeline
+--------------------------------------------------------------------------- */
+
+.overview-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.overview-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.overview-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.overview-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Timeline container */
+.timeline-container {
+  --lane-left: 200px;
+}
+
+/* Ruler — sticky column header row */
+.timeline-ruler {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--surface-raised);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  overflow: hidden;
+}
+
+.ruler-bucket-col {
+  width: var(--lane-left);
+  flex-shrink: 0;
+  padding: 7px 14px;
+  border-right: 1px solid var(--border);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+}
+
+.ruler-week-col {
+  flex: 1;
+  padding: 7px 8px;
+  border-right: 1px solid var(--border);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.ruler-week-col:last-child { border-right: none; }
+
+.ruler-week-col.week-current {
+  color: var(--accent);
+  background: rgba(108,142,245,0.06);
+}
+
+/* Swimlane wrapper */
+.lanes-wrap {
+  border: 1px solid var(--border);
+  border-top: none;
+  border-radius: 0 0 var(--radius) var(--radius);
+  overflow: hidden;
+}
+
+/* Individual swimlane */
+.swimlane {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  min-height: 96px;
+}
+
+.swimlane:last-child { border-bottom: none; }
+
+/* Left info panel */
+.lane-info {
+  width: var(--lane-left);
+  flex-shrink: 0;
+  padding: 12px 14px;
+  border-right: 1px solid var(--border);
+  background: var(--surface-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.lane-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.2;
+}
+
+.lane-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 1px 7px;
+  border-radius: 3px;
+  width: fit-content;
+}
+
+.lane-status-badge.status-on-track {
+  background: rgba(76,175,130,0.12);
+  border: 1px solid rgba(76,175,130,0.3);
+  color: var(--green);
+}
+
+.lane-status-badge.status-at-risk {
+  background: rgba(230,169,58,0.12);
+  border: 1px solid rgba(230,169,58,0.3);
+  color: var(--warning);
+}
+
+.lane-status-badge.status-blocked {
+  background: rgba(224,92,92,0.15);
+  border: 1px solid rgba(224,92,92,0.35);
+  color: var(--red);
+}
+
+.lane-status-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.lane-count {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.lane-count strong { color: var(--text); }
+
+.lane-desc {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+/* Right timeline panel */
+.lane-timeline {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  position: relative;
+}
+
+/* Grid lines — positioned behind bar, one cell per week */
+.lane-grid {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  pointer-events: none;
+}
+
+.lane-grid-col {
+  flex: 1;
+  border-right: 1px solid rgba(46,51,71,0.5);
+}
+
+.lane-grid-col:last-child { border-right: none; }
+
+.lane-grid-col.col-current {
+  background: rgba(108,142,245,0.03);
+  border-left: 1px solid rgba(108,142,245,0.15);
+}
+
+/* Bar row — each cell is exactly --col-w wide, matching the ruler */
+.lane-bar-row {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  margin: 14px 0 0;
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+}
+
+.bar-cell {
+  flex: 1;
+  height: 100%;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bar-cell-empty {
+  flex: 1;
+}
+
+/* Colored fill segment */
+.bar-fill {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+}
+
+.bar-fill-start { border-radius: 5px 0 0 5px; }
+.bar-fill-end   { border-radius: 0 5px 5px 0; }
+.bar-fill-only  { border-radius: 5px; }
+
+.fill-on-track {
+  background: rgba(76,175,130,0.2);
+  border-top: 2px solid rgba(76,175,130,0.5);
+  border-bottom: 2px solid rgba(76,175,130,0.5);
+}
+
+.fill-at-risk {
+  background: rgba(230,169,58,0.18);
+  border-top: 2px solid rgba(230,169,58,0.45);
+  border-bottom: 2px solid rgba(230,169,58,0.45);
+}
+
+.fill-blocked {
+  background: rgba(224,92,92,0.18);
+  border-top: 2px solid rgba(224,92,92,0.45);
+  border-bottom: 2px solid rgba(224,92,92,0.45);
+}
+
+.bar-fill-start.fill-on-track { border-left: 2px solid rgba(76,175,130,0.6); }
+.bar-fill-start.fill-at-risk  { border-left: 2px solid rgba(230,169,58,0.6); }
+.bar-fill-start.fill-blocked  { border-left: 2px solid rgba(224,92,92,0.6); }
+
+.bar-fill-end.fill-on-track { border-right: 2px solid rgba(76,175,130,0.6); }
+.bar-fill-end.fill-at-risk  { border-right: 2px solid rgba(230,169,58,0.6); }
+.bar-fill-end.fill-blocked  { border-right: 2px solid rgba(224,92,92,0.6); }
+
+/* Item count dot on bar */
+.bar-dot {
+  position: relative;
+  z-index: 2;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.bar-dot.dot-on-track { background: rgba(76,175,130,0.3);  color: var(--green);   border: 1px solid rgba(76,175,130,0.5); }
+.bar-dot.dot-at-risk  { background: rgba(230,169,58,0.25); color: var(--warning); border: 1px solid rgba(230,169,58,0.5); }
+.bar-dot.dot-blocked  { background: rgba(224,92,92,0.25);  color: var(--red);     border: 1px solid rgba(224,92,92,0.5); }
+
+/* Bullets below bar */
+.lane-bullets {
+  padding: 8px 12px 10px;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lane-bullet {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.35;
+  padding-left: 10px;
+  position: relative;
+}
+
+.lane-bullet::before {
+  content: '·';
+  position: absolute;
+  left: 0;
+  font-size: 14px;
+  line-height: 1.1;
+  color: var(--border);
+}
+
+/* Legend */
+.overview-legend {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 14px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  width: fit-content;
+  flex-wrap: wrap;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.legend-swatch {
+  width: 20px;
+  height: 7px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+/* ---------------------------------------------------------------------------
    Scrollbar
 --------------------------------------------------------------------------- */
 

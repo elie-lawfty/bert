@@ -145,6 +145,30 @@ def api_refresh_weekly():
         return jsonify({"error": str(exc)}), 500
 
 
+@app.route("/api/overview")
+def api_overview():
+    """Return the cached roadmap overview, or {status: no_cache} if none exists today."""
+    try:
+        result = orchestrator.get_overview(force=False)
+        if result is None:
+            return jsonify({"status": "no_cache"})
+        return _brief_response(result, orchestrator._overview_timestamp)
+    except Exception as exc:
+        logger.error("/api/overview failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/refresh-overview")
+def api_refresh_overview():
+    """Force-regenerate the roadmap overview and return it."""
+    try:
+        result = orchestrator.get_overview(force=True)
+        return _brief_response(result, orchestrator._overview_timestamp)
+    except Exception as exc:
+        logger.error("/api/refresh-overview failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
 # ---------------------------------------------------------------------------
 # Brain dump
 # ---------------------------------------------------------------------------

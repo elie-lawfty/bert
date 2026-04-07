@@ -37,12 +37,16 @@ _evening_brief_timestamp: datetime | None = None
 _weekly_review_cache: dict | None = None
 _weekly_review_timestamp: datetime | None = None
 
+_overview_cache: dict | None = None
+_overview_timestamp: datetime | None = None
+
 CACHE_TTL_HOURS = 4
 
 _DISK_CACHE_FILES = {
     "morning": "brief_morning.json",
     "evening": "brief_evening.json",
     "weekly": "brief_weekly.json",
+    "overview": "brief_overview.json",
 }
 
 
@@ -601,5 +605,114 @@ def get_weekly_review(force: bool = False) -> dict | None:
         _weekly_review_timestamp = ts
         logger.info("Loaded weekly review from disk (generated at %s).", ts)
         return review
+
+    return None
+
+
+# ---------------------------------------------------------------------------
+# generate_overview
+# ---------------------------------------------------------------------------
+
+def _compute_overview_weeks(n: int = 8) -> list[dict]:
+    """
+    Return n consecutive Mon–Fri week dicts starting from the current or next Monday.
+
+    If today is Mon–Wed, starts from this week's Monday.
+    If today is Thu–Sun, starts from next Monday (current week is mostly done).
+    """
+    from datetime import date as _date
+    today = _date.today()
+    days_since_monday = today.weekday()          # 0 = Mon, 6 = Sun
+    this_monday = today - timedelta(days=days_since_monday)
+    start = this_monday if days_since_monday <= 2 else this_monday + timedelta(days=7)
+
+    weeks = []
+    monday = start
+    for _ in range(n):
+        friday = monday + timedelta(days=4)
+        if monday.month == friday.month:
+            label = f"{monday.strftime('%b %-d')}–{friday.day}"
+        else:
+            label = f"{monday.strftime('%b %-d')}–{friday.strftime('%b %-d')}"
+        weeks.append({"label": label, "start": monday.isoformat(), "end": friday.isoformat()})
+        monday += timedelta(days=7)
+    return weeks
+
+
+def generate_overview() -> dict:
+    """
+    Gather Notion data and ask Claude to group work into scope buckets for
+    the roadmap overview. Cached to disk as brief_overview.json, valid for
+    the same calendar day.
+    """
+    global _overview_cache, _overview_timestamp
+
+    logger.info("Generating roadmap overview...")
+
+    weeks = _compute_overview_weeks(8)
+
+    data = {}
+    with ThreadPoolExecutor(max_workers=5) as executor:
+        futures = {
+            executor.submit(notion_client.get_open_items): "items",
+            executor.submit(notion_client.get_pending_conversations): "conversations",
+            executor.submit(notion_client.get_uncommunicated_decisions): "decisions",
+            executor.submit(notion_client.get_context_page): "context_page",
+            executor.submit(notion_client.get_memory_page): "memory_page",
+        }
+        for future in as_completed(futures):
+            key = futures[future]
+            try:
+                data[key] = future.result()
+            except Exception as exc:
+                logger.warning("Overview data fetch failed for %s: %s", key, exc)
+                data[key] = [] if key not in ("context_page", "memory_page") else "(unavailable)"
+
+    prompt_text = prompts.OVERVIEW.format(
+        SYSTEM_BASE=prompts.SYSTEM_BASE,
+        date=datetime.now().strftime("%Y-%m-%d"),
+        weeks=json.dumps(weeks, indent=2),
+        context_page=data.get("context_page", ""),
+        memory_page=data.get("memory_page", "(unavailable)"),
+        items=json.dumps(data.get("items", []), indent=2),
+        conversations=json.dumps(data.get("conversations", []), indent=2),
+        decisions=json.dumps(data.get("decisions", []), indent=2),
+    )
+
+    raw = _call_claude(prompts.SYSTEM_BASE, [{"role": "user", "content": prompt_text}])
+    logger.debug("generate_overview raw Claude response: %s", raw)
+    raw = _strip_code_fences(raw)
+
+    try:
+        result = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        logger.error("Overview: Claude returned invalid JSON: %s", exc)
+        result = {"error": "Failed to parse Claude response", "raw": raw}
+
+    result["weeks"] = weeks
+
+    _overview_cache = result
+    _overview_timestamp = datetime.utcnow()
+    _save_brief_to_disk("overview", result, _overview_timestamp)
+    logger.info("Roadmap overview generated and cached.")
+    return result
+
+
+def get_overview(force: bool = False) -> dict | None:
+    """Return the overview if a fresh cache exists (same calendar day), else None."""
+    global _overview_cache, _overview_timestamp
+
+    if force:
+        return generate_overview()
+
+    if _cache_is_fresh(_overview_timestamp):
+        return _overview_cache
+
+    result, ts = _load_brief_from_disk("overview")
+    if result is not None and _disk_cache_is_today(ts):
+        _overview_cache = result
+        _overview_timestamp = ts
+        logger.info("Loaded overview from disk (generated at %s).", ts)
+        return result
 
     return None

@@ -351,3 +351,54 @@ Rules:
   Write a 1-sentence reason for each flagged item naming specifically what's missing
   or ambiguous. Do not flag well-defined items just because they lack a due date.
 - Do not include Done, Deferred, or Cancelled items in either section."""
+
+
+OVERVIEW = """{SYSTEM_BASE}
+
+TODAY: {date}
+
+LOOKAHEAD WEEKS (8 total, Mon–Fri):
+{weeks}
+
+PROJECT CONTEXT:
+{context_page}
+
+PROJECT MEMORY:
+{memory_page}
+
+ALL OPEN ITEMS:
+{items}
+
+PENDING CONVERSATIONS:
+{conversations}
+
+UNCOMMUNICATED DECISIONS:
+{decisions}
+
+Group all of the above work into 4–8 named scope buckets and return a roadmap overview.
+
+Return ONLY valid JSON with this exact structure:
+{{
+  "buckets": [
+    {{
+      "name": str,
+      "slug": str,
+      "status": "on_track" | "at_risk" | "blocked",
+      "item_count": int,
+      "description": str,
+      "week_counts": [int, int, int, int, int, int, int, int],
+      "bullets": [str, str, str]
+    }}
+  ]
+}}
+
+Rules:
+- name: short human label for the bucket (e.g. "IS Training", "Data Mapping")
+- slug: lowercase with underscores, unique (e.g. "is_training")
+- status: "blocked" if the bucket has stalled or critical unresolved flags; "at_risk" if it has approaching deadlines, missing owners, or unresolved dependencies; "on_track" otherwise
+- item_count: total number of items/conversations/decisions assigned to this bucket
+- description: one sentence summarising what this bucket covers and why it has this status
+- week_counts: 8 integers, one per week in the lookahead period; count items/conversations with due dates falling in that week's start–end range; use 0 for weeks with nothing due; items with no due date count toward week 1 if they are clearly near-term, otherwise omit from counts
+- bullets: 2–4 strings; each should name a specific week and what key work happens, or call out a blocker/note; be concrete (e.g. "Apr 14: draft process doc with FSM (2 items)")
+- Do not include Done, Deferred, Cancelled, or Archived items
+- Return raw JSON only — no code fences, no prose"""
