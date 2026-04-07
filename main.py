@@ -26,13 +26,16 @@ import os
 from datetime import date, timedelta
 
 from dotenv import load_dotenv
-from flask import Flask, jsonify, render_template, request
+import json as _json
+
+from flask import Flask, Response, jsonify, render_template, request, stream_with_context
 
 load_dotenv()
 
 APP_NAME = os.getenv("VTPM_NAME", "Virtual TPM")
 
 import notion_client
+import prompts
 import calendar_client
 import basecamp_client
 import orchestrator
@@ -176,7 +179,7 @@ def api_refresh_overview():
 @app.route("/api/process", methods=["POST"])
 def api_process():
     """
-    Process a brain dump submission.
+    Process a brain dump submission (streaming SSE).
 
     Expected JSON body:
       {
@@ -186,12 +189,10 @@ def api_process():
         "history":       list   # list of {role, content} dicts
       }
 
-    Returns:
-      {
-        "type":        "items" | "question",
-        "message":     str,
-        "items_filed": list
-      }
+    Streams SSE events:
+      data: {"type": "token", "text": str}
+      data: {"type": "done",  "result": {"type": "items"|"question", ...}}
+      data: {"type": "error", "error": str}
     """
     body = request.get_json(force=True, silent=True) or {}
     content = body.get("content", "")
@@ -202,12 +203,19 @@ def api_process():
     if not content.strip():
         return jsonify({"error": "content is required"}), 400
 
-    try:
-        result = orchestrator.process_input(content, input_type, extra_context, history)
-        return jsonify(result)
-    except Exception as exc:
-        logger.error("/api/process failed: %s", exc)
-        return jsonify({"error": str(exc)}), 500
+    def generate():
+        try:
+            for event in orchestrator.stream_input(content, input_type, extra_context, history):
+                yield f"data: {_json.dumps(event)}\n\n"
+        except Exception as exc:
+            logger.error("/api/process SSE failed: %s", exc)
+            yield f"data: {_json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
+
+    return Response(
+        stream_with_context(generate()),
+        mimetype="text/event-stream",
+        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"},
+    )
 
 
 @app.route("/api/file", methods=["POST"])
@@ -540,17 +548,32 @@ def api_advisor_session():
 
 @app.route("/api/advisor/message", methods=["POST"])
 def api_advisor_message():
-    """Send a message to the Advisor. Body: { message: str }"""
+    """
+    Send a message to the Advisor (streaming SSE). Body: { message: str }
+
+    Streams SSE events:
+      data: {"type": "token", "text": str}
+      data: {"type": "done",  "message": str, "pending_action": str|null}
+      data: {"type": "error", "error": str}
+    """
     body = request.get_json(force=True, silent=True) or {}
     message = body.get("message", "").strip()
     if not message:
         return jsonify({"error": "message is required"}), 400
-    try:
-        result = advisor.send_message(message)
-        return jsonify(result)
-    except Exception as exc:
-        logger.error("/api/advisor/message failed: %s", exc)
-        return jsonify({"error": str(exc)}), 500
+
+    def generate():
+        try:
+            for event in advisor.stream_message(message):
+                yield f"data: {_json.dumps(event)}\n\n"
+        except Exception as exc:
+            logger.error("/api/advisor/message SSE failed: %s", exc)
+            yield f"data: {_json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
+
+    return Response(
+        stream_with_context(generate()),
+        mimetype="text/event-stream",
+        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"},
+    )
 
 
 # ---------------------------------------------------------------------------

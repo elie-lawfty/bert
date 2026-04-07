@@ -30,6 +30,9 @@ Key elements:
 
 Generation pattern: a `/api/overview` endpoint that calls Claude with all items + conversations + context page, asking it to group into buckets, assign to week ranges, and surface cross-bucket blockers. Cached like briefs, refreshable on demand. Rendered client-side using the same dense list layout, with week headers as the primary grouping and scope buckets as sub-sections within each week.
 
+### Expandable advisor column
+An expand/collapse toggle icon in the top-left of the advisor sidebar. Clicking it widens the column to ~65% of the main layout container width (from its default fixed width), giving more room for longer conversations or dense responses. Clicking again collapses it back. No z-index overlay or drawer — just a CSS width transition on `#advisor-sidebar`, with the tab content area shrinking proportionally. State is ephemeral (resets on page load).
+
 ### Advisor conversation tabs and history
 Allow multiple named advisor conversations to run in parallel, accessible via tabs within the sidebar. Each session is independent (separate message history, separate Notion context snapshot). A history panel lists past sessions by date/topic so Elie can hop back to a previous conversation without losing context. UX/tab design to be figured out at implementation time — key requirements: switching sessions is instant (no re-fetch), history is browsable, and the active session is always visible.
 

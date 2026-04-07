@@ -762,42 +762,79 @@ async function sendMessage() {
   appendMessage("user", content);
   state.chatHistory.push({ role: "user", content });
 
-  // Show typing indicator
   const thread = document.getElementById("chat-thread");
-  const typingDiv = document.createElement("div");
-  typingDiv.className = "chat-message assistant typing-indicator";
-  typingDiv.id = "typing-indicator";
-  typingDiv.innerHTML = `<span class="chat-spinner"></span>`;
-  thread.appendChild(typingDiv);
+  const streamDiv = document.createElement("div");
+  streamDiv.className = "chat-message assistant typing-indicator";
+  streamDiv.id = "brain-streaming";
+  streamDiv.innerHTML = `<span class="chat-spinner"></span>`;
+  thread.appendChild(streamDiv);
   requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
 
+  let streamedText = "";
+  let isJson = false;
+
   try {
-    const result = await api("/api/process", {
+    const response = await fetch("/api/process", {
       method: "POST",
+      headers: {"Content-Type": "application/json"},
       body: JSON.stringify({
         content,
         input_type: state.inputType,
         extra_context: "",
-        history: state.chatHistory.slice(0, -1), // exclude the message we just added
+        history: state.chatHistory.slice(0, -1),
       }),
     });
 
-    typingDiv.remove();
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
 
-    if (result.type === "items") {
-      if (!result.items || result.items.length === 0) {
-        appendMessage("assistant", "Nothing actionable found in that content.");
-        state.chatHistory.push({ role: "assistant", content: "Nothing actionable found." });
-      } else {
-        renderStagingPanel(result.items);
-        // history updated after user confirms filing
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, {stream: true});
+      const parts = buffer.split("\n\n");
+      buffer = parts.pop();
+      for (const part of parts) {
+        if (!part.startsWith("data: ")) continue;
+        let event;
+        try { event = JSON.parse(part.slice(6)); } catch { continue; }
+        if (event.type === "token") {
+          streamedText += event.text;
+          // Detect JSON response early — keep spinner, don't stream raw JSON
+          if (!isJson && streamedText.length > 5) {
+            isJson = streamedText.trimStart().startsWith("[") || streamedText.includes("[{");
+          }
+          if (!isJson) {
+            streamDiv.classList.remove("typing-indicator");
+            streamDiv.innerHTML = typeof marked !== "undefined"
+              ? marked.parse(streamedText, {breaks: true})
+              : escapeHtml(streamedText);
+            thread.scrollTop = thread.scrollHeight;
+          }
+        } else if (event.type === "done") {
+          streamDiv.remove();
+          const result = event.result;
+          if (result.type === "items") {
+            if (!result.items || result.items.length === 0) {
+              appendMessage("assistant", "Nothing actionable found in that content.");
+              state.chatHistory.push({ role: "assistant", content: "Nothing actionable found." });
+            } else {
+              renderStagingPanel(result.items);
+            }
+          } else {
+            appendMessage("assistant", result.message);
+            state.chatHistory.push({ role: "assistant", content: result.message });
+          }
+        } else if (event.type === "error") {
+          streamDiv.remove();
+          appendMessage("assistant", `Error: ${event.error}`);
+        }
       }
-    } else {
-      appendMessage("assistant", result.message);
-      state.chatHistory.push({ role: "assistant", content: result.message });
     }
   } catch (err) {
-    typingDiv.remove();
+    const el = document.getElementById("brain-streaming");
+    if (el) el.remove();
     appendMessage("assistant", `Error: ${err.message}`);
   }
 }
@@ -1273,24 +1310,53 @@ async function sendAdvisorMessage(messageOverride = null) {
   appendAdvisorMessage("user", content);
 
   const thread = document.getElementById("advisor-thread");
-  const typingDiv = document.createElement("div");
-  typingDiv.className = "chat-message assistant typing-indicator";
-  typingDiv.id = "advisor-typing";
-  typingDiv.innerHTML = `<span class="chat-spinner"></span>`;
-  thread.appendChild(typingDiv);
+  const streamDiv = document.createElement("div");
+  streamDiv.className = "chat-message assistant";
+  streamDiv.id = "advisor-streaming";
+  streamDiv.innerHTML = `<span class="chat-spinner"></span>`;
+  thread.appendChild(streamDiv);
   requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
 
   try {
-    const result = await api("/api/advisor/message", {
+    const response = await fetch("/api/advisor/message", {
       method: "POST",
-      body: JSON.stringify({ message: content }),
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({message: content}),
     });
-    typingDiv.remove();
-    appendAdvisorMessage("assistant", result.message, result.pending_action);
-    // Refresh stats if an action was just confirmed and executed (no pending action means it ran)
-    if (!result.pending_action) loadStats();
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, {stream: true});
+      const parts = buffer.split("\n\n");
+      buffer = parts.pop();
+      for (const part of parts) {
+        if (!part.startsWith("data: ")) continue;
+        let event;
+        try { event = JSON.parse(part.slice(6)); } catch { continue; }
+        if (event.type === "token") {
+          // event.display is the accumulated clean text (action tags stripped)
+          streamDiv.innerHTML = typeof marked !== "undefined"
+            ? marked.parse(event.display, {breaks: true})
+            : escapeHtml(event.display);
+          thread.scrollTop = thread.scrollHeight;
+        } else if (event.type === "done") {
+          streamDiv.remove();
+          appendAdvisorMessage("assistant", event.message, event.pending_action);
+          if (!event.pending_action) loadStats();
+        } else if (event.type === "error") {
+          streamDiv.remove();
+          appendAdvisorMessage("assistant", `Error: ${event.error}`);
+        }
+      }
+    }
   } catch (err) {
-    typingDiv.remove();
+    const el = document.getElementById("advisor-streaming");
+    if (el) el.remove();
     appendAdvisorMessage("assistant", `Error: ${err.message}`);
   }
 }

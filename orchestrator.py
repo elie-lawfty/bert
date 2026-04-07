@@ -241,6 +241,79 @@ def process_input(
         }
 
 
+def stream_input(
+    content: str,
+    input_type: str,
+    extra_context: str,
+    conversation_history: list[dict],
+):
+    """
+    Streaming variant of process_input. Yields SSE event dicts.
+
+    Yields:
+        {"type": "token", "text": str}          — during Claude streaming
+        {"type": "done",  "result": dict}        — final result (same shape as process_input)
+    """
+    try:
+        context_page = notion_client.get_context_page()
+    except Exception as exc:
+        logger.warning("Could not fetch context page: %s", exc)
+        context_page = "(Project context unavailable)"
+
+    history_text = ""
+    for msg in conversation_history:
+        role = msg.get("role", "user").capitalize()
+        history_text += f"{role}: {msg.get('content', '')}\n"
+
+    prompt_text = prompts.PROCESS_INPUT.format(
+        SYSTEM_BASE=prompts.SYSTEM_BASE,
+        today=datetime.now().strftime("%Y-%m-%d"),
+        context_page=context_page,
+        conversation_history=history_text or "(none)",
+        input_type=input_type,
+        extra_context=extra_context or "(none)",
+        content=content,
+    )
+
+    client = _claude_client()
+    full_text = ""
+
+    with client.messages.stream(
+        model="claude-opus-4-6",
+        max_tokens=8192,
+        system=prompts.SYSTEM_BASE,
+        messages=[{"role": "user", "content": prompt_text}],
+    ) as stream:
+        for text in stream.text_stream:
+            full_text += text
+            yield {"type": "token", "text": text}
+
+    raw = _strip_code_fences(full_text)
+    logger.debug("stream_input raw Claude response: %s", raw)
+
+    json_candidate = None
+    if "[" in raw:
+        start = raw.index("[")
+        end = raw.rindex("]") + 1 if "]" in raw else -1
+        if end > start:
+            json_candidate = raw[start:end]
+
+    if json_candidate:
+        try:
+            items = json.loads(json_candidate)
+        except json.JSONDecodeError as exc:
+            logger.error("Claude returned invalid JSON: %s\nRaw: %s", exc, raw)
+            yield {"type": "done", "result": {
+                "type": "question",
+                "message": "I had trouble parsing the response. Could you try again?",
+                "items_filed": [],
+            }}
+            return
+        yield {"type": "done", "result": {"type": "items", "items": items or []}}
+    else:
+        yield {"type": "done", "result": {"type": "question", "message": raw, "items_filed": []}}
+
+
 def _item_meta(entity: str, item: dict) -> dict:
     """Extract display metadata from a Claude-parsed item for the filed summary."""
     if entity == "item":

@@ -187,6 +187,99 @@ def send_message(user_text: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Streaming message handler
+# ---------------------------------------------------------------------------
+
+def stream_message(user_text: str):
+    """
+    Streaming variant of send_message. Yields SSE event dicts.
+
+    Yields:
+        {"type": "token", "text": str}                         — during Claude streaming
+        {"type": "done", "message": str, "pending_action": ?}  — final event
+    """
+    snapshot = _session.get("notion_snapshot")
+    if snapshot is None:
+        yield {"type": "done", "message": "No session loaded. Please start a new session.", "pending_action": None}
+        return
+
+    _session["history"].append({"role": "user", "content": user_text})
+
+    # Pending action resolution
+    pending = _session.get("pending_action")
+    if pending:
+        normalised = user_text.strip().lower().rstrip(".")
+        if normalised in _CONFIRM_WORDS or any(normalised.startswith(w) for w in _CONFIRM_WORDS):
+            _execute_action(pending)
+            description = pending["description"]
+            _session["pending_action"] = None
+            ack = _generate_action_ack(description)
+            _session["history"].append({"role": "assistant", "content": ack})
+            yield {"type": "done", "message": ack, "pending_action": None}
+            return
+        elif normalised in _REJECT_WORDS:
+            _session["pending_action"] = None
+            ack = "Cancelled."
+            _session["history"].append({"role": "assistant", "content": ack})
+            yield {"type": "done", "message": ack, "pending_action": None}
+            return
+        elif any(normalised.startswith(w) for w in _REJECT_WORDS):
+            _session["history"].append({"role": "system", "content": "[Proposed action cancelled — user redirected with new instructions.]"})
+            _session["pending_action"] = None
+
+    # Build prompt
+    history_text = ""
+    for msg in _session["history"]:
+        role = msg["role"].capitalize()
+        history_text += f"{role}: {msg['content']}\n"
+
+    prompt_text = prompts.ADVISOR.format(
+        SYSTEM_BASE=prompts.SYSTEM_BASE,
+        date=datetime.now().strftime("%Y-%m-%d"),
+        context_page=snapshot.get("context_page", ""),
+        memory_page=snapshot.get("memory_page", "(unavailable)"),
+        items=json.dumps(snapshot.get("items", []), indent=2),
+        conversations=json.dumps(snapshot.get("conversations", []), indent=2),
+        decisions=json.dumps(snapshot.get("decisions", []), indent=2),
+        history=history_text or "(none)",
+    )
+
+    client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+    full_text = ""
+
+    with client.messages.stream(
+        model="claude-opus-4-6",
+        max_tokens=2048,
+        system=prompts.SYSTEM_BASE,
+        messages=[{"role": "user", "content": prompt_text}],
+    ) as stream:
+        for text in stream.text_stream:
+            full_text += text
+            # Strip action tags from what we show the user, but keep accumulating raw
+            display_text = re.sub(r"<action>[\s\S]*", "", full_text).rstrip()
+            yield {"type": "token", "text": text, "display": display_text}
+
+    logger.debug("Advisor stream response: %s", full_text)
+
+    # Parse <action> tag
+    action_match = re.search(r"<action>(.*?)</action>", full_text, re.DOTALL)
+    new_pending = None
+    if action_match:
+        try:
+            action = json.loads(action_match.group(1).strip())
+            _session["pending_action"] = action
+            new_pending = action.get("description")
+            logger.info("Advisor pending action: %s", new_pending)
+        except json.JSONDecodeError as exc:
+            logger.warning("Advisor: could not parse <action> tag: %s", exc)
+
+    clean_message = re.sub(r"\s*<action>.*?</action>", "", full_text, flags=re.DOTALL).strip()
+    _session["history"].append({"role": "assistant", "content": clean_message})
+
+    yield {"type": "done", "message": clean_message, "pending_action": new_pending}
+
+
+# ---------------------------------------------------------------------------
 # Action execution
 # ---------------------------------------------------------------------------
 

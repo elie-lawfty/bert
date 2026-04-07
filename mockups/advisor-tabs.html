@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Advisor Tabs — Mockup</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface-raised: #222636;
+      --border: #2e3347;
+      --text: #e8eaf0;
+      --text-muted: #7b82a0;
+      --accent: #6c8ef5;
+      --accent-hover: #8aa3f8;
+      --green: #4caf82;
+      --yellow: #e6c44a;
+      --red: #e05c5c;
+      --radius: 8px;
+      --radius-sm: 4px;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    html, body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; line-height: 1.5; min-height: 100%; }
+
+    h2 { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 12px; }
+
+    .page { padding: 32px; display: flex; flex-direction: column; gap: 48px; }
+
+    .scenario-label { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 12px; }
+
+    /* ── Fake layout shell ── */
+    .shell {
+      display: flex;
+      height: 520px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .fake-content {
+      flex: 1;
+      background: var(--bg);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow: hidden;
+    }
+    .fake-row { height: 14px; border-radius: 3px; background: var(--surface-raised); }
+    .fake-row.wide  { width: 80%; }
+    .fake-row.med   { width: 55%; }
+    .fake-row.short { width: 35%; }
+
+    /* ── Advisor sidebar ── */
+    .advisor-sidebar {
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: width 0.2s ease;
+    }
+    .advisor-sidebar.collapsed { width: 450px; }
+    .advisor-sidebar.expanded  { width: 65%; }
+
+    /* ── Tabs header ── */
+    .advisor-header {
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .advisor-tabs-row {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 6px 8px 0;
+      min-height: 36px;
+    }
+
+    .advisor-expand-btn {
+      flex-shrink: 0;
+      width: 24px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      background: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      margin-right: 4px;
+    }
+    .advisor-expand-btn:hover { background: var(--surface-raised); color: var(--text); }
+
+    .advisor-tabs-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 2px;
+      flex: 1;
+    }
+
+    .advisor-tab {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 8px 5px 10px;
+      border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+      border: 1px solid transparent;
+      background: none;
+      color: var(--text-muted);
+      font-size: 12px;
+      cursor: pointer;
+      max-width: 150px;
+      flex-shrink: 0;
+      transition: background 0.1s, color 0.1s;
+      user-select: none;
+    }
+    .advisor-tab:hover { background: var(--surface-raised); color: var(--text); }
+    .advisor-tab.active {
+      background: var(--bg);
+      border-color: var(--border);
+      border-bottom-color: var(--bg);
+      color: var(--text);
+      font-weight: 500;
+    }
+    .tab-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tab-close {
+      flex-shrink: 0;
+      width: 14px;
+      height: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 2px;
+      font-size: 11px;
+      color: var(--text-muted);
+      background: none;
+      border: none;
+      cursor: pointer;
+      line-height: 1;
+    }
+    .tab-close:hover { background: rgba(224,92,92,0.2); color: var(--red); }
+
+    .advisor-tab-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+      margin-left: 4px;
+    }
+    .icon-btn {
+      width: 26px;
+      height: 26px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: none;
+      background: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+    }
+    .icon-btn:hover { background: var(--surface-raised); color: var(--text); }
+
+    /* Context badge row */
+    .advisor-badge-row {
+      padding: 4px 12px 8px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    /* ── Chat thread ── */
+    .chat-thread {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .chat-message { border-radius: var(--radius); padding: 10px 12px; font-size: 13px; line-height: 1.5; max-width: 90%; }
+    .chat-message.user { background: var(--accent); color: #fff; align-self: flex-end; }
+    .chat-message.assistant { background: var(--surface-raised); color: var(--text); align-self: flex-start; }
+    .chat-message.assistant p { margin: 0; }
+    .chat-message.assistant p + p { margin-top: 6px; }
+
+    /* ── Input row ── */
+    .chat-input-row {
+      display: flex;
+      gap: 8px;
+      padding: 10px 14px 14px;
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .fake-textarea {
+      flex: 1;
+      height: 38px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .btn-primary {
+      padding: 6px 14px;
+      border-radius: var(--radius-sm);
+      border: none;
+      background: var(--accent);
+      color: #fff;
+      font-size: 13px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    /* ── History panel ── */
+    .history-panel {
+      position: absolute;
+      top: 38px; /* below tabs row */
+      right: 0;
+      width: 280px;
+      background: var(--surface-raised);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: 0 8px 24px rgba(0,0,0,.45);
+      z-index: 10;
+      padding: 8px 0;
+    }
+    .history-panel-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: .07em;
+      padding: 4px 12px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .history-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+    .history-item:hover { background: rgba(108,142,245,.08); }
+    .history-item-title { font-size: 12px; color: var(--text); font-weight: 500; }
+    .history-item-meta  { font-size: 11px; color: var(--text-muted); }
+    .history-divider { border: none; border-top: 1px solid var(--border); margin: 4px 0; }
+
+    .relative { position: relative; }
+
+    /* ── Annotations ── */
+    .annotations { display: flex; gap: 24px; flex-wrap: wrap; margin-top: 12px; }
+    .annotation { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--text-muted); max-width: 320px; }
+    .annotation-marker { flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+
+  </style>
+</head>
+<body>
+<div class="page">
+
+  <div>
+    <h2>Advisor Tabs — UI Mockup</h2>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       State A — Default (collapsed, 2 tabs)
+  ════════════════════════════════════════════════════════════════════ -->
+  <div>
+    <div class="scenario-label">State A — Default (collapsed, 2 open sessions)</div>
+    <div class="shell">
+      <div class="fake-content">
+        <div class="fake-row wide"></div>
+        <div class="fake-row short"></div>
+        <div class="fake-row med"></div>
+        <div class="fake-row wide"></div>
+        <div class="fake-row short"></div>
+        <div class="fake-row med"></div>
+      </div>
+
+      <div class="advisor-sidebar collapsed">
+        <div class="advisor-header">
+          <div class="advisor-tabs-row">
+            <!-- Expand toggle -->
+            <button class="advisor-expand-btn" title="Expand">⟨⟩</button>
+            <!-- Tab strip -->
+            <div class="advisor-tabs-strip">
+              <div class="advisor-tab active">
+                <span class="tab-name">IS Training rollout</span>
+                <button class="tab-close">✕</button>
+              </div>
+              <div class="advisor-tab">
+                <span class="tab-name">Go-Live prep</span>
+                <button class="tab-close">✕</button>
+              </div>
+            </div>
+            <!-- New session + history -->
+            <div class="advisor-tab-actions">
+              <button class="icon-btn" title="New session">＋</button>
+              <button class="icon-btn" title="Session history">🕐</button>
+            </div>
+          </div>
+          <div class="advisor-badge-row">12 items · 4 convs · 2 decisions</div>
+        </div>
+
+        <div class="chat-thread">
+          <div class="chat-message user">What's the status of the IS training block?</div>
+          <div class="chat-message assistant">
+            <p>IS Training has 3 open items: <strong>Schedule session 2</strong> (P1, due Apr 12), <strong>Confirm attendees</strong> (P2), and <strong>Share slide deck</strong> (P2, due Apr 14).</p>
+            <p>Session 2 is your most urgent — it's 5 days out and still has no confirmed time slot.</p>
+          </div>
+          <div class="chat-message user">Set session 2 priority to P1 and nudge Renee</div>
+          <div class="chat-message assistant">
+            <p>Done — updated priority and queued a nudge to Renee for the session 2 scheduling.</p>
+          </div>
+        </div>
+
+        <div class="chat-input-row">
+          <div class="fake-textarea"></div>
+          <button class="btn-primary">Send</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="annotations">
+      <div class="annotation">
+        <div class="annotation-marker">1</div>
+        <div>⟨⟩ icon expands the sidebar. Clicking again collapses it back. Ephemeral — resets on page load.</div>
+      </div>
+      <div class="annotation">
+        <div class="annotation-marker">2</div>
+        <div>Tabs auto-named from first user message (first ~35 chars). Active tab has bottom border matching content background — no gap.</div>
+      </div>
+      <div class="annotation">
+        <div class="annotation-marker">3</div>
+        <div>＋ opens a new session (fetches fresh Notion context). 🕐 opens history dropdown.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       State B — Expanded (65% width)
+  ════════════════════════════════════════════════════════════════════ -->
+  <div>
+    <div class="scenario-label">State B — Expanded (65% of main layout)</div>
+    <div class="shell">
+      <div class="fake-content">
+        <div class="fake-row wide"></div>
+        <div class="fake-row short"></div>
+        <div class="fake-row med"></div>
+      </div>
+
+      <div class="advisor-sidebar expanded">
+        <div class="advisor-header">
+          <div class="advisor-tabs-row">
+            <button class="advisor-expand-btn" title="Collapse" style="color: var(--accent);">⟨⟩</button>
+            <div class="advisor-tabs-strip">
+              <div class="advisor-tab active">
+                <span class="tab-name">IS Training rollout</span>
+                <button class="tab-close">✕</button>
+              </div>
+              <div class="advisor-tab">
+                <span class="tab-name">Go-Live prep</span>
+                <button class="tab-close">✕</button>
+              </div>
+              <div class="advisor-tab">
+                <span class="tab-name">Data mapping Q2</span>
+                <button class="tab-close">✕</button>
+              </div>
+            </div>
+            <div class="advisor-tab-actions">
+              <button class="icon-btn">＋</button>
+              <button class="icon-btn">🕐</button>
+            </div>
+          </div>
+          <div class="advisor-badge-row">12 items · 4 convs · 2 decisions</div>
+        </div>
+
+        <div class="chat-thread">
+          <div class="chat-message user">What's the status of the IS training block?</div>
+          <div class="chat-message assistant">
+            <p>IS Training has 3 open items: <strong>Schedule session 2</strong> (P1, due Apr 12), <strong>Confirm attendees</strong> (P2), and <strong>Share slide deck</strong> (P2, due Apr 14).</p>
+            <p>Session 2 is your most urgent — it's 5 days out and still has no confirmed time slot.</p>
+          </div>
+          <div class="chat-message user">Set session 2 priority to P1 and nudge Renee</div>
+          <div class="chat-message assistant">
+            <p>Done — updated priority and queued a nudge to Renee for the session 2 scheduling.</p>
+          </div>
+        </div>
+
+        <div class="chat-input-row">
+          <div class="fake-textarea"></div>
+          <button class="btn-primary">Send</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="annotations">
+      <div class="annotation">
+        <div class="annotation-marker">4</div>
+        <div>Expand icon turns accent-coloured when active. Tab content area shrinks naturally (flex: 1). Width transition is 0.2s ease.</div>
+      </div>
+      <div class="annotation">
+        <div class="annotation-marker">5</div>
+        <div>Three tabs visible — more space per tab in expanded view. Same header structure, just wider.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       State C — Many tabs (overflow behaviour)
+  ════════════════════════════════════════════════════════════════════ -->
+  <div>
+    <div class="scenario-label">State C — Max tabs (5 cap, strip wraps to second line)</div>
+    <div class="shell">
+      <div class="fake-content">
+        <div class="fake-row wide"></div>
+        <div class="fake-row short"></div>
+        <div class="fake-row med"></div>
+      </div>
+
+      <div class="advisor-sidebar collapsed">
+        <div class="advisor-header">
+          <div class="advisor-tabs-row">
+            <button class="advisor-expand-btn">⟨⟩</button>
+            <div class="advisor-tabs-strip" >
+              <div class="advisor-tab active">
+                <span class="tab-name">IS Training</span>
+                <button class="tab-close">✕</button>
+              </div>
+              <div class="advisor-tab">
+                <span class="tab-name">Go-Live prep</span>
+                <button class="tab-close">✕</button>
+              </div>
+              <div class="advisor-tab">
+                <span class="tab-name">Data mapping</span>
+                <button class="tab-close">✕</button>
+              </div>
+              <div class="advisor-tab">
+                <span class="tab-name">Sandbox UAT</span>
+                <button class="tab-close">✕</button>
+              </div>
+              <div class="advisor-tab">
+                <span class="tab-name">Stakeholders</span>
+                <button class="tab-close">✕</button>
+              </div>
+            </div>
+            <div class="advisor-tab-actions">
+              <!-- + is greyed out at cap -->
+              <button class="icon-btn" title="5 sessions open (max)" style="opacity: 0.35; cursor: not-allowed;">＋</button>
+              <button class="icon-btn">🕐</button>
+            </div>
+          </div>
+          <div class="advisor-badge-row">12 items · 4 convs · 2 decisions</div>
+        </div>
+
+        <div class="chat-thread">
+          <div class="chat-message user">IS training session 2 status?</div>
+          <div class="chat-message assistant">
+            <p>Still no confirmed slot — P1, due Apr 12. Nudge to Renee was sent Apr 7.</p>
+          </div>
+        </div>
+
+        <div class="chat-input-row">
+          <div class="fake-textarea"></div>
+          <button class="btn-primary">Send</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="annotations">
+      <div class="annotation">
+        <div class="annotation-marker">6</div>
+        <div>At 5 tabs, ＋ is disabled (greyed, cursor: not-allowed, tooltip says "5 sessions open (max)"). Tab strip wraps to a second line — no horizontal scroll.</div>
+      </div>
+      <div class="annotation">
+        <div class="annotation-marker">7</div>
+        <div>Closing a tab re-enables ＋. Tabs truncate with ellipsis at max-width: 140px.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       State D — History panel open
+  ════════════════════════════════════════════════════════════════════ -->
+  <div>
+    <div class="scenario-label">State D — History panel open (read-only)</div>
+    <div class="shell">
+      <div class="fake-content">
+        <div class="fake-row wide"></div>
+        <div class="fake-row short"></div>
+        <div class="fake-row med"></div>
+      </div>
+
+      <div class="advisor-sidebar collapsed relative">
+        <div class="advisor-header">
+          <div class="advisor-tabs-row">
+            <button class="advisor-expand-btn">⟨⟩</button>
+            <div class="advisor-tabs-strip">
+              <div class="advisor-tab active">
+                <span class="tab-name">IS Training rollout</span>
+                <button class="tab-close">✕</button>
+              </div>
+              <div class="advisor-tab">
+                <span class="tab-name">Go-Live prep</span>
+                <button class="tab-close">✕</button>
+              </div>
+            </div>
+            <div class="advisor-tab-actions">
+              <button class="icon-btn">＋</button>
+              <button class="icon-btn" style="color: var(--accent);">🕐</button>
+            </div>
+          </div>
+          <div class="advisor-badge-row">12 items · 4 convs · 2 decisions</div>
+
+          <!-- History dropdown -->
+          <div class="history-panel">
+            <div class="history-panel-title">Past sessions</div>
+            <div class="history-item">
+              <div class="history-item-title">What's blocking go-live?</div>
+              <div class="history-item-meta">Apr 6 · 8 messages</div>
+            </div>
+            <div class="history-item">
+              <div class="history-item-title">Update unconverted reasons item</div>
+              <div class="history-item-meta">Apr 6 · 4 messages</div>
+            </div>
+            <div class="history-item">
+              <div class="history-item-title">IS training session 2 scheduling</div>
+              <div class="history-item-meta">Apr 5 · 6 messages</div>
+            </div>
+            <hr class="history-divider">
+            <div class="history-item">
+              <div class="history-item-title">Renee onboarding status</div>
+              <div class="history-item-meta">Apr 4 · 3 messages</div>
+            </div>
+            <div class="history-item">
+              <div class="history-item-title">Data mapping timeline check</div>
+              <div class="history-item-meta">Apr 3 · 11 messages</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="chat-thread">
+          <div class="chat-message user">What's the status of the IS training block?</div>
+          <div class="chat-message assistant">
+            <p>IS Training has 3 open items. Session 2 is most urgent — P1, due Apr 12, no slot confirmed.</p>
+          </div>
+        </div>
+
+        <div class="chat-input-row">
+          <div class="fake-textarea"></div>
+          <button class="btn-primary">Send</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="annotations">
+      <div class="annotation">
+        <div class="annotation-marker">8</div>
+        <div>🕐 turns accent when panel is open. History panel is a dropdown anchored to the top-right of the sidebar — not a modal, not full-height.</div>
+      </div>
+      <div class="annotation">
+        <div class="annotation-marker">9</div>
+        <div>Each row: session title (auto-named from first message) + date + message count. Today's sessions grouped above a divider from older ones. Read-only — clicking a row opens a modal or inline viewer (not re-activatable for now).</div>
+      </div>
+      <div class="annotation">
+        <div class="annotation-marker">10</div>
+        <div>Panel closes on outside click or pressing Escape.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════════════
+       State E — History viewer (clicking a past session)
+  ════════════════════════════════════════════════════════════════════ -->
+  <div>
+    <div class="scenario-label">State E — History viewer (past session, read-only)</div>
+    <div class="shell">
+      <div class="fake-content">
+        <div class="fake-row wide"></div>
+        <div class="fake-row short"></div>
+        <div class="fake-row med"></div>
+      </div>
+
+      <div class="advisor-sidebar collapsed" style="background: var(--surface);">
+        <div class="advisor-header">
+          <div class="advisor-tabs-row" style="background: rgba(108,142,245,0.06); border-bottom: 1px solid var(--border);">
+            <button class="icon-btn" title="Back to sessions" style="font-size: 15px; color: var(--accent);">←</button>
+            <span style="font-size: 12px; font-weight: 600; color: var(--text); flex: 1; padding-left: 4px;">What's blocking go-live?</span>
+            <span style="font-size: 11px; color: var(--text-muted); white-space: nowrap;">Apr 6 · 8 msgs</span>
+            <div style="width: 8px;"></div>
+          </div>
+          <div class="advisor-badge-row" style="color: rgba(123,130,160,0.6); font-style: italic;">Read-only — context from Apr 6</div>
+        </div>
+
+        <div class="chat-thread" style="opacity: 0.85;">
+          <div class="chat-message user">What's currently blocking go-live?</div>
+          <div class="chat-message assistant">
+            <p>Two hard blockers as of today: <strong>UAT sign-off</strong> from Todd (no date set) and <strong>Data import validation</strong> — 3 items still failing checks.</p>
+            <p>IS Training isn't blocking go-live directly but it needs to complete before hypercare can start.</p>
+          </div>
+          <div class="chat-message user">Create a conversation item to chase Todd on UAT sign-off</div>
+          <div class="chat-message assistant">
+            <p>Done — created "Chase Todd: UAT sign-off confirmation" with priority P1 and due date Apr 10.</p>
+          </div>
+          <div class="chat-message user">Also flag the data import validation as a risk</div>
+          <div class="chat-message assistant">
+            <p>Updated — Risk flag set on the data import validation item.</p>
+          </div>
+        </div>
+
+        <!-- No input row in read-only view -->
+        <div style="padding: 10px 14px; border-top: 1px solid var(--border); flex-shrink: 0;">
+          <div style="font-size: 12px; color: var(--text-muted); text-align: center;">Read-only — start a new session to continue this topic</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="annotations">
+      <div class="annotation">
+        <div class="annotation-marker">11</div>
+        <div>Clicking a history item replaces the sidebar content with a read-only thread view. Header shows ← back arrow, session title, date + message count.</div>
+      </div>
+      <div class="annotation">
+        <div class="annotation-marker">12</div>
+        <div>No input area — replaced by a "Read-only" notice. Thread is slightly de-emphasized (opacity). Back arrow returns to the active session.</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
