@@ -184,7 +184,27 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
   height: 100%;
   border-left: 1px solid var(--border);
   overflow: hidden;
+  transition: width 0.2s ease;
 }
+
+#advisor-sidebar.expanded {
+  width: 65%;
+}
+
+.advisor-expand-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-muted);
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  font-size: 15px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+}
+.advisor-expand-btn:hover { color: var(--text); background: var(--surface-raised); }
+.advisor-expand-btn.active { color: var(--accent); }
 
 #advisor-sidebar .chat-thread {
   padding: 16px 14px;

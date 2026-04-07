@@ -1413,9 +1413,16 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("new-session-btn").addEventListener("click", newSession);
   initChatInput();
 
-  // Advisor send + new session
+  // Advisor send + new session + expand
   document.getElementById("advisor-send-btn").addEventListener("click", () => sendAdvisorMessage());
   document.getElementById("advisor-new-session-btn").addEventListener("click", initAdvisorSession);
+  document.getElementById("advisor-expand-btn").addEventListener("click", () => {
+    const sidebar = document.getElementById("advisor-sidebar");
+    const btn = document.getElementById("advisor-expand-btn");
+    const expanded = sidebar.classList.toggle("expanded");
+    btn.classList.toggle("active", expanded);
+    btn.title = expanded ? "Collapse" : "Expand";
+  });
   initAdvisorInput();
 
   // Load header stats and integration status
