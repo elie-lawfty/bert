@@ -1,19 +1,21 @@
 """
 advisor.py — Advisor tab backend for Virtual TPM.
 
-Manages a single-user session: fetches Notion context once per session,
-handles conversational turns, parses proposed actions, and executes them
-after user confirmation.
+Manages multi-session state: each session has independent history and Notion
+context snapshot. Notion data is fetched lazily on the first message send.
 
 Public functions:
-  - start_session()       : fetch fresh Notion data, reset state
-  - send_message(text)    : process one user turn, return reply + pending action
+  - start_session()              : create a new session, return session_id
+  - stream_message(sid, text)    : stream one user turn as SSE events
+  - list_sessions()              : metadata for all sessions (history panel)
+  - get_session_history(sid)     : full history for one session (read-only viewer)
 """
 
 import json
 import logging
 import os
 import re
+import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
@@ -25,14 +27,12 @@ import prompts
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# Session state (module-level — single-user app)
+# Session registry
 # ---------------------------------------------------------------------------
 
-_session: dict = {
-    "notion_snapshot": None,   # dict: items, conversations, decisions, context_page
-    "history": [],             # list of {role, content}
-    "pending_action": None,    # action dict awaiting confirmation
-}
+_sessions: dict[str, dict] = {}
+
+MAX_SESSIONS = 5
 
 # Keywords treated as confirmation or rejection of a pending action
 _CONFIRM_WORDS = {"yes", "ok", "okay", "sure", "do it", "go ahead", "yep", "yeah", "confirm", "proceed"}
@@ -45,14 +45,33 @@ _REJECT_WORDS  = {"no", "nope", "cancel", "skip", "nevermind", "never mind", "st
 
 def start_session() -> dict:
     """
-    Fetch fresh Notion data and reset conversation state.
+    Create a new session with a unique ID.
 
-    Returns counts of loaded records so the frontend can display a context badge.
+    Notion data is NOT fetched yet — it's loaded lazily on the first message.
+    Returns {"session_id": str, "status": "created"}.
     """
-    global _session
+    session_id = str(uuid.uuid4())
+    _sessions[session_id] = {
+        "notion_snapshot": None,   # fetched on first message
+        "history": [],
+        "pending_action": None,
+        "title": None,             # set from first user message text
+        "created_at": datetime.utcnow().isoformat(),
+        "notion_counts": None,
+    }
+    logger.info("Advisor: created session %s", session_id)
+    return {"session_id": session_id, "status": "created"}
 
-    logger.info("Advisor: starting new session — fetching Notion data...")
 
+def _ensure_snapshot(session: dict) -> dict:
+    """
+    Fetch Notion data for a session if not already loaded.
+    Returns counts dict {items, conversations, decisions}.
+    """
+    if session["notion_snapshot"] is not None:
+        return session["notion_counts"]
+
+    logger.info("Advisor: fetching Notion snapshot...")
     data = {}
     with ThreadPoolExecutor(max_workers=5) as executor:
         futures = {
@@ -67,122 +86,46 @@ def start_session() -> dict:
             try:
                 data[key] = future.result()
             except Exception as exc:
-                logger.warning("Advisor session fetch failed for %s: %s", key, exc)
+                logger.warning("Advisor snapshot fetch failed for %s: %s", key, exc)
                 data[key] = [] if key not in ("context_page", "memory_page") else "(unavailable)"
 
-    _session = {
-        "notion_snapshot": data,
-        "history": [],
-        "pending_action": None,
-    }
-
+    session["notion_snapshot"] = data
     counts = {
         "items": len(data.get("items", [])),
         "conversations": len(data.get("conversations", [])),
         "decisions": len(data.get("decisions", [])),
     }
-    logger.info("Advisor session ready: %s", counts)
-    return {"status": "ready", "counts": counts}
+    session["notion_counts"] = counts
+    logger.info("Advisor snapshot ready: %s", counts)
+    return counts
 
 
-# ---------------------------------------------------------------------------
-# Message handling
-# ---------------------------------------------------------------------------
-
-def send_message(user_text: str) -> dict:
+def list_sessions() -> list[dict]:
     """
-    Process one user turn and return the assistant reply.
-
-    If a pending action exists, checks whether the user confirmed or rejected it
-    before calling Claude. Parses any <action> tag in Claude's response and
-    stores it as the new pending action.
-
-    Returns:
-        {
-          "message":        str,          # clean text to display
-          "pending_action": str | null    # description of proposed action, or null
-        }
+    Return metadata for all sessions, newest first.
+    Each entry: {id, title, created_at, message_count}
     """
-    snapshot = _session.get("notion_snapshot")
-    if snapshot is None:
-        return {
-            "message": "No session loaded. Please start a new session.",
-            "pending_action": None,
-        }
+    result = []
+    for sid, session in _sessions.items():
+        result.append({
+            "id": sid,
+            "title": session["title"] or "New session",
+            "created_at": session["created_at"],
+            "message_count": len([m for m in session["history"] if m["role"] in ("user", "assistant")]),
+        })
+    return sorted(result, key=lambda s: s["created_at"], reverse=True)
 
-    _session["history"].append({"role": "user", "content": user_text})
 
-    # Pending action resolution
-    pending = _session.get("pending_action")
-    if pending:
-        normalised = user_text.strip().lower().rstrip(".")
-        if normalised in _CONFIRM_WORDS or any(normalised.startswith(w) for w in _CONFIRM_WORDS):
-            _execute_action(pending)
-            description = pending["description"]
-            _session["pending_action"] = None
-            ack = _generate_action_ack(description)
-            _session["history"].append({"role": "assistant", "content": ack})
-            return {"message": ack, "pending_action": None}
-        elif normalised in _REJECT_WORDS:
-            # Pure rejection — cancel immediately without calling Claude
-            _session["pending_action"] = None
-            ack = "Cancelled."
-            _session["history"].append({"role": "assistant", "content": ack})
-            return {"message": ack, "pending_action": None}
-        elif any(normalised.startswith(w) for w in _REJECT_WORDS):
-            # Starts with a reject word but has additional instructions (e.g. "don't re-assign, mark as deferred")
-            # Cancel the proposed action and fall through to Claude so it can handle the redirect
-            _session["history"].append({"role": "system", "content": "[Proposed action cancelled — user redirected with new instructions.]"})
-            _session["pending_action"] = None
-        # Otherwise pass through — user is clarifying or redirecting
-
-    # Build history text for prompt
-    history_text = ""
-    for msg in _session["history"]:
-        role = msg["role"].capitalize()
-        history_text += f"{role}: {msg['content']}\n"
-
-    prompt_text = prompts.ADVISOR.format(
-        SYSTEM_BASE=prompts.SYSTEM_BASE,
-        date=datetime.now().strftime("%Y-%m-%d"),
-        context_page=snapshot.get("context_page", ""),
-        memory_page=snapshot.get("memory_page", "(unavailable)"),
-        items=json.dumps(snapshot.get("items", []), indent=2),
-        conversations=json.dumps(snapshot.get("conversations", []), indent=2),
-        decisions=json.dumps(snapshot.get("decisions", []), indent=2),
-        history=history_text or "(none)",
-    )
-
-    client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
-    response = client.messages.create(
-        model="claude-opus-4-6",
-        max_tokens=2048,
-        system=prompts.SYSTEM_BASE,
-        messages=[{"role": "user", "content": prompt_text}],
-    )
-    raw = response.content[0].text
-    logger.debug("Advisor raw response: %s", raw)
-
-    # Parse <action> tag if present
-    action_match = re.search(r"<action>(.*?)</action>", raw, re.DOTALL)
-    new_pending = None
-    if action_match:
-        try:
-            action = json.loads(action_match.group(1).strip())
-            _session["pending_action"] = action
-            new_pending = action.get("description")
-            logger.info("Advisor pending action: %s", new_pending)
-        except json.JSONDecodeError as exc:
-            logger.warning("Advisor: could not parse <action> tag: %s", exc)
-
-    # Strip action tag from displayed message
-    clean_message = re.sub(r"\s*<action>.*?</action>", "", raw, flags=re.DOTALL).strip()
-
-    _session["history"].append({"role": "assistant", "content": clean_message})
-
+def get_session_history(session_id: str) -> dict | None:
+    """Return full history for one session (for the read-only history viewer)."""
+    session = _sessions.get(session_id)
+    if not session:
+        return None
     return {
-        "message": clean_message,
-        "pending_action": new_pending,
+        "id": session_id,
+        "title": session["title"] or "New session",
+        "created_at": session["created_at"],
+        "history": [m for m in session["history"] if m["role"] in ("user", "assistant")],
     }
 
 
@@ -190,46 +133,63 @@ def send_message(user_text: str) -> dict:
 # Streaming message handler
 # ---------------------------------------------------------------------------
 
-def stream_message(user_text: str):
+def stream_message(session_id: str, user_text: str):
     """
-    Streaming variant of send_message. Yields SSE event dicts.
+    Stream one user turn as SSE event dicts.
 
     Yields:
-        {"type": "token", "text": str}                         — during Claude streaming
-        {"type": "done", "message": str, "pending_action": ?}  — final event
+        {"type": "loading", "message": str}            — Notion fetch in progress (first msg only)
+        {"type": "context_loaded", "counts": dict}     — Notion data ready
+        {"type": "token", "text": str, "display": str} — Claude streaming
+        {"type": "done", "message": str, "pending_action": str|null}
+        {"type": "error", "error": str}
     """
-    snapshot = _session.get("notion_snapshot")
-    if snapshot is None:
-        yield {"type": "done", "message": "No session loaded. Please start a new session.", "pending_action": None}
+    session = _sessions.get(session_id)
+    if session is None:
+        yield {"type": "error", "error": "Session not found. Please start a new session."}
         return
 
-    _session["history"].append({"role": "user", "content": user_text})
+    # Lazy Notion fetch on first message
+    if session["notion_snapshot"] is None:
+        yield {"type": "loading", "message": "Fetching project context…"}
+        counts = _ensure_snapshot(session)
+        yield {"type": "context_loaded", "counts": counts}
+
+    # Auto-title from first user message
+    if session["title"] is None:
+        session["title"] = user_text[:35] + ("…" if len(user_text) > 35 else "")
+
+    session["history"].append({"role": "user", "content": user_text})
+    snapshot = session["notion_snapshot"]
 
     # Pending action resolution
-    pending = _session.get("pending_action")
+    pending = session.get("pending_action")
     if pending:
         normalised = user_text.strip().lower().rstrip(".")
         if normalised in _CONFIRM_WORDS or any(normalised.startswith(w) for w in _CONFIRM_WORDS):
-            _execute_action(pending)
+            _execute_action(session, pending)
             description = pending["description"]
-            _session["pending_action"] = None
-            ack = _generate_action_ack(description)
-            _session["history"].append({"role": "assistant", "content": ack})
+            session["pending_action"] = None
+            ack = _generate_action_ack(session, description)
+            session["history"].append({"role": "assistant", "content": ack})
             yield {"type": "done", "message": ack, "pending_action": None}
             return
         elif normalised in _REJECT_WORDS:
-            _session["pending_action"] = None
+            session["pending_action"] = None
             ack = "Cancelled."
-            _session["history"].append({"role": "assistant", "content": ack})
+            session["history"].append({"role": "assistant", "content": ack})
             yield {"type": "done", "message": ack, "pending_action": None}
             return
         elif any(normalised.startswith(w) for w in _REJECT_WORDS):
-            _session["history"].append({"role": "system", "content": "[Proposed action cancelled — user redirected with new instructions.]"})
-            _session["pending_action"] = None
+            session["history"].append({
+                "role": "system",
+                "content": "[Proposed action cancelled — user redirected with new instructions.]",
+            })
+            session["pending_action"] = None
 
     # Build prompt
     history_text = ""
-    for msg in _session["history"]:
+    for msg in session["history"]:
         role = msg["role"].capitalize()
         history_text += f"{role}: {msg['content']}\n"
 
@@ -255,7 +215,6 @@ def stream_message(user_text: str):
     ) as stream:
         for text in stream.text_stream:
             full_text += text
-            # Strip action tags from what we show the user, but keep accumulating raw
             display_text = re.sub(r"<action>[\s\S]*", "", full_text).rstrip()
             yield {"type": "token", "text": text, "display": display_text}
 
@@ -267,14 +226,14 @@ def stream_message(user_text: str):
     if action_match:
         try:
             action = json.loads(action_match.group(1).strip())
-            _session["pending_action"] = action
+            session["pending_action"] = action
             new_pending = action.get("description")
             logger.info("Advisor pending action: %s", new_pending)
         except json.JSONDecodeError as exc:
             logger.warning("Advisor: could not parse <action> tag: %s", exc)
 
     clean_message = re.sub(r"\s*<action>.*?</action>", "", full_text, flags=re.DOTALL).strip()
-    _session["history"].append({"role": "assistant", "content": clean_message})
+    session["history"].append({"role": "assistant", "content": clean_message})
 
     yield {"type": "done", "message": clean_message, "pending_action": new_pending}
 
@@ -283,15 +242,8 @@ def stream_message(user_text: str):
 # Action execution
 # ---------------------------------------------------------------------------
 
-def _generate_action_ack(description: str) -> str:
-    """
-    Lightweight Claude call to acknowledge a completed action.
-
-    Only passes the last few conversation turns — no Notion context — so Claude
-    can surface any follow-up steps the user mentioned without having enough
-    data to generate a full brief.  Falls back to a canned ack on failure.
-    """
-    recent = _session["history"][-8:]
+def _generate_action_ack(session: dict, description: str) -> str:
+    recent = session["history"][-8:]
     history_text = "\n".join(f"{m['role'].capitalize()}: {m['content']}" for m in recent)
 
     client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
@@ -319,11 +271,7 @@ def _generate_action_ack(description: str) -> str:
         return f"Done — {description}."
 
 
-def _execute_action(action: dict) -> None:
-    """
-    Dispatch a confirmed action to the appropriate Notion client call.
-    Updates the in-session snapshot to reflect the change.
-    """
+def _execute_action(session: dict, action: dict) -> None:
     action_type = action.get("type")
     notion_id = action.get("notion_id")
     changes = action.get("changes", {})
@@ -331,38 +279,37 @@ def _execute_action(action: dict) -> None:
     try:
         if action_type == "update_item":
             notion_client.update_item(notion_id, changes)
-            _patch_snapshot("items", notion_id, changes)
+            _patch_snapshot(session, "items", notion_id, changes)
 
         elif action_type == "update_conversation":
             notion_client.update_conversation(notion_id, changes)
-            _patch_snapshot("conversations", notion_id, changes)
+            _patch_snapshot(session, "conversations", notion_id, changes)
 
         elif action_type == "update_decision":
             notion_client.update_decision(notion_id, changes)
-            _patch_snapshot("decisions", notion_id, changes)
+            _patch_snapshot(session, "decisions", notion_id, changes)
 
         elif action_type == "create_item":
             new_id = notion_client.create_item(changes)
             changes["id"] = new_id
-            _session["notion_snapshot"]["items"].append(changes)
+            session["notion_snapshot"]["items"].append(changes)
 
         elif action_type == "create_conversation":
             new_id = notion_client.create_conversation(changes)
             changes["id"] = new_id
-            _session["notion_snapshot"]["conversations"].append(changes)
+            session["notion_snapshot"]["conversations"].append(changes)
 
         elif action_type == "create_decision":
             new_id = notion_client.create_decision(changes)
             changes["id"] = new_id
-            _session["notion_snapshot"]["decisions"].append(changes)
+            session["notion_snapshot"]["decisions"].append(changes)
 
         elif action_type == "remember":
             section = changes.get("section", "Project assumptions")
             content = changes.get("content", "")
             notion_client.append_memory_entry(section, content)
-            # Refresh memory page snapshot so the new entry is visible in this session
             try:
-                _session["notion_snapshot"]["memory_page"] = notion_client.get_memory_page()
+                session["notion_snapshot"]["memory_page"] = notion_client.get_memory_page()
             except Exception:
                 pass
 
@@ -377,9 +324,8 @@ def _execute_action(action: dict) -> None:
         raise
 
 
-def _patch_snapshot(collection: str, notion_id: str, changes: dict) -> None:
-    """Update the in-session snapshot record matching `notion_id` with `changes`."""
-    records = _session["notion_snapshot"].get(collection, [])
+def _patch_snapshot(session: dict, collection: str, notion_id: str, changes: dict) -> None:
+    records = session["notion_snapshot"].get(collection, [])
     for record in records:
         if record.get("id") == notion_id or record.get("notion_id") == notion_id:
             record.update(changes)

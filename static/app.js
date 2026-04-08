@@ -1216,7 +1216,7 @@ async function loadStatus() {
 }
 
 // ---------------------------------------------------------------------------
-// Advisor helpers
+// Advisor helpers (used by brief renderers)
 // ---------------------------------------------------------------------------
 
 function focusAdvisorWithContext(context) {
@@ -1240,31 +1240,121 @@ function advisorBtn(context) {
 }
 
 // ---------------------------------------------------------------------------
-// Advisor
+// Advisor — multi-session state
+// ---------------------------------------------------------------------------
 
 const advisorState = {
-  sessionLoaded: false,
+  sessions: [],      // [{id, title, messages: [{role, content, pendingAction}], counts}]
+  activeId: null,    // currently displayed session id
 };
 
-async function initAdvisorSession() {
-  const badge = document.getElementById("advisor-context-badge");
-  const thread = document.getElementById("advisor-thread");
-  badge.textContent = "Loading context…";
-  thread.innerHTML = "";
-  advisorState.sessionLoaded = false;
+const ADVISOR_MAX_SESSIONS = 5;
 
+// ── View management ──
+
+function showAdvisorView(view) {
+  // view: "session" | "history-list" | "history-detail"
+  document.getElementById("advisor-session-view").style.display  = view === "session"        ? "" : "none";
+  document.getElementById("advisor-history-list").style.display  = view === "history-list"   ? "" : "none";
+  document.getElementById("advisor-history-view").style.display  = view === "history-detail" ? "" : "none";
+  document.getElementById("advisor-history-btn").classList.toggle("active", view !== "session");
+}
+
+// ── Tab rendering ──
+
+function renderAdvisorTabs() {
+  const strip = document.getElementById("advisor-tabs-strip");
+  strip.innerHTML = "";
+
+  for (const session of advisorState.sessions) {
+    const tab = document.createElement("div");
+    tab.className = "advisor-tab" + (session.id === advisorState.activeId ? " active" : "");
+
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "tab-name";
+    nameSpan.textContent = session.title;
+
+    const closeBtn = document.createElement("button");
+    closeBtn.className = "tab-close";
+    closeBtn.textContent = "✕";
+    closeBtn.title = "Close";
+    closeBtn.addEventListener("click", e => {
+      e.stopPropagation();
+      closeAdvisorSession(session.id);
+    });
+
+    tab.appendChild(nameSpan);
+    tab.appendChild(closeBtn);
+    tab.addEventListener("click", () => switchToAdvisorSession(session.id));
+    strip.appendChild(tab);
+  }
+
+  const newBtn = document.getElementById("advisor-new-session-btn");
+  const atMax = advisorState.sessions.length >= ADVISOR_MAX_SESSIONS;
+  newBtn.disabled = atMax;
+  newBtn.title = atMax ? `${ADVISOR_MAX_SESSIONS} sessions open (max)` : "New session";
+}
+
+// ── Session CRUD ──
+
+async function createAdvisorSession() {
+  if (advisorState.sessions.length >= ADVISOR_MAX_SESSIONS) return;
   try {
     const result = await api("/api/advisor/session", { method: "POST" });
-    const c = result.counts;
-    badge.textContent = `${c.items} items · ${c.conversations} conversations · ${c.decisions} decisions`;
-    advisorState.sessionLoaded = true;
+    const session = { id: result.session_id, title: "New session", messages: [], counts: null };
+    advisorState.sessions.push(session);
+    switchToAdvisorSession(session.id);
   } catch (err) {
-    badge.textContent = "Failed to load context";
+    console.error("Failed to create advisor session:", err);
   }
 }
 
-function appendAdvisorMessage(role, content, pendingAction = null) {
-  const thread = document.getElementById("advisor-thread");
+function switchToAdvisorSession(id) {
+  advisorState.activeId = id;
+  showAdvisorView("session");
+  renderAdvisorTabs();
+  renderAdvisorThread();
+  updateAdvisorBadge();
+}
+
+function closeAdvisorSession(id) {
+  const idx = advisorState.sessions.findIndex(s => s.id === id);
+  if (idx === -1) return;
+  advisorState.sessions.splice(idx, 1);
+
+  if (advisorState.activeId === id) {
+    const next = advisorState.sessions[Math.max(0, idx - 1)];
+    if (next) {
+      switchToAdvisorSession(next.id);
+    } else {
+      advisorState.activeId = null;
+      document.getElementById("advisor-threads-container").innerHTML = "";
+      updateAdvisorBadge();
+      renderAdvisorTabs();
+    }
+  } else {
+    renderAdvisorTabs();
+  }
+}
+
+function getActiveSession() {
+  return advisorState.sessions.find(s => s.id === advisorState.activeId) || null;
+}
+
+// ── Thread rendering ──
+
+function renderAdvisorThread() {
+  const container = document.getElementById("advisor-threads-container");
+  container.innerHTML = "";
+  const session = getActiveSession();
+  if (!session) return;
+  for (const msg of session.messages) {
+    container.appendChild(buildMessageEl(msg.role, msg.content, msg.pendingAction));
+  }
+  requestAnimationFrame(() => { container.scrollTop = container.scrollHeight; });
+}
+
+function buildMessageEl(role, content, pendingAction = null) {
   const div = document.createElement("div");
   div.className = `chat-message ${role}`;
   if (role === "assistant" && typeof marked !== "undefined") {
@@ -1272,33 +1362,58 @@ function appendAdvisorMessage(role, content, pendingAction = null) {
   } else {
     div.textContent = content;
   }
-
-  if (pendingAction) {
-    const callout = document.createElement("div");
-    callout.className = "action-callout";
-    callout.innerHTML = `
-      <div class="action-callout-description">${escapeHtml(pendingAction)}</div>
-      <div class="action-callout-buttons">
-        <button class="btn btn-primary btn-sm action-approve-btn">Approve</button>
-        <button class="btn btn-ghost btn-sm action-dismiss-btn">Dismiss</button>
-      </div>
-    `;
-    callout.querySelector(".action-approve-btn").addEventListener("click", () => {
-      callout.remove();
-      sendAdvisorMessage("yes");
-    });
-    callout.querySelector(".action-dismiss-btn").addEventListener("click", () => {
-      callout.remove();
-      sendAdvisorMessage("no");
-    });
-    div.appendChild(callout);
-  }
-
-  thread.appendChild(div);
-  requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
+  if (pendingAction) attachActionCallout(div, pendingAction);
+  return div;
 }
 
+function attachActionCallout(msgEl, pendingAction) {
+  const callout = document.createElement("div");
+  callout.className = "action-callout";
+  callout.innerHTML = `
+    <div class="action-callout-description">${escapeHtml(pendingAction)}</div>
+    <div class="action-callout-buttons">
+      <button class="btn btn-primary btn-sm action-approve-btn">Approve</button>
+      <button class="btn btn-ghost btn-sm action-dismiss-btn">Dismiss</button>
+    </div>
+  `;
+  callout.querySelector(".action-approve-btn").addEventListener("click", () => {
+    callout.remove();
+    sendAdvisorMessage("yes");
+  });
+  callout.querySelector(".action-dismiss-btn").addEventListener("click", () => {
+    callout.remove();
+    sendAdvisorMessage("no");
+  });
+  msgEl.appendChild(callout);
+}
+
+function appendAdvisorMessage(role, content, pendingAction = null) {
+  const session = getActiveSession();
+  if (session) session.messages.push({ role, content, pendingAction: pendingAction || null });
+
+  const container = document.getElementById("advisor-threads-container");
+  const el = buildMessageEl(role, content, pendingAction);
+  container.appendChild(el);
+  requestAnimationFrame(() => { container.scrollTop = container.scrollHeight; });
+}
+
+// ── Badge ──
+
+function updateAdvisorBadge() {
+  const badge = document.getElementById("advisor-context-badge");
+  const session = getActiveSession();
+  if (!session) { badge.textContent = "—"; return; }
+  if (!session.counts) { badge.textContent = "New session — context loads on first message"; return; }
+  const c = session.counts;
+  badge.textContent = `${c.items} items · ${c.conversations} convs · ${c.decisions} decisions`;
+}
+
+// ── Send message ──
+
 async function sendAdvisorMessage(messageOverride = null) {
+  const session = getActiveSession();
+  if (!session) return;
+
   const input = document.getElementById("advisor-input");
   const content = messageOverride !== null ? messageOverride : input.value.trim();
   if (!content) return;
@@ -1309,19 +1424,24 @@ async function sendAdvisorMessage(messageOverride = null) {
   }
   appendAdvisorMessage("user", content);
 
-  const thread = document.getElementById("advisor-thread");
+  // Auto-title on first real message
+  if (session.title === "New session") {
+    session.title = content.slice(0, 35) + (content.length > 35 ? "…" : "");
+    renderAdvisorTabs();
+  }
+
+  const container = document.getElementById("advisor-threads-container");
   const streamDiv = document.createElement("div");
   streamDiv.className = "chat-message assistant";
-  streamDiv.id = "advisor-streaming";
   streamDiv.innerHTML = `<span class="chat-spinner"></span>`;
-  thread.appendChild(streamDiv);
-  requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
+  container.appendChild(streamDiv);
+  requestAnimationFrame(() => { container.scrollTop = container.scrollHeight; });
 
   try {
     const response = await fetch("/api/advisor/message", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({message: content}),
+      body: JSON.stringify({ session_id: session.id, message: content }),
     });
 
     const reader = response.body.getReader();
@@ -1338,12 +1458,17 @@ async function sendAdvisorMessage(messageOverride = null) {
         if (!part.startsWith("data: ")) continue;
         let event;
         try { event = JSON.parse(part.slice(6)); } catch { continue; }
-        if (event.type === "token") {
-          // event.display is the accumulated clean text (action tags stripped)
+
+        if (event.type === "loading") {
+          document.getElementById("advisor-context-badge").textContent = event.message;
+        } else if (event.type === "context_loaded") {
+          session.counts = event.counts;
+          updateAdvisorBadge();
+        } else if (event.type === "token") {
           streamDiv.innerHTML = typeof marked !== "undefined"
             ? marked.parse(event.display, {breaks: true})
             : escapeHtml(event.display);
-          thread.scrollTop = thread.scrollHeight;
+          container.scrollTop = container.scrollHeight;
         } else if (event.type === "done") {
           streamDiv.remove();
           appendAdvisorMessage("assistant", event.message, event.pending_action);
@@ -1355,11 +1480,79 @@ async function sendAdvisorMessage(messageOverride = null) {
       }
     }
   } catch (err) {
-    const el = document.getElementById("advisor-streaming");
-    if (el) el.remove();
+    streamDiv.remove();
     appendAdvisorMessage("assistant", `Error: ${err.message}`);
   }
 }
+
+// ── History ──
+
+async function openHistoryList() {
+  showAdvisorView("history-list");
+  const container = document.getElementById("advisor-history-list-items");
+  container.innerHTML = `<div class="text-muted" style="padding:12px 14px;font-size:12px">Loading…</div>`;
+  try {
+    const sessions = await api("/api/advisor/sessions");
+    container.innerHTML = "";
+    if (!sessions.length) {
+      container.innerHTML = `<div class="text-muted" style="padding:12px 14px;font-size:12px">No past sessions yet.</div>`;
+      return;
+    }
+
+    // Group by today vs older
+    const todayPrefix = new Date().toISOString().slice(0, 10);
+    const todaySessions = sessions.filter(s => s.created_at.startsWith(todayPrefix));
+    const olderSessions = sessions.filter(s => !s.created_at.startsWith(todayPrefix));
+
+    function addGroup(label, items) {
+      if (!items.length) return;
+      const divider = document.createElement("div");
+      divider.className = "advisor-history-date-divider";
+      divider.textContent = label;
+      container.appendChild(divider);
+      for (const s of items) {
+        const item = document.createElement("div");
+        item.className = "advisor-history-item";
+        const date = new Date(s.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+        item.innerHTML = `
+          <div class="advisor-history-item-title">${escapeHtml(s.title)}</div>
+          <div class="advisor-history-item-meta">${date} · ${s.message_count} messages</div>
+        `;
+        item.addEventListener("click", () => openHistoryDetail(s.id));
+        container.appendChild(item);
+      }
+    }
+
+    addGroup("Today", todaySessions);
+    addGroup("Earlier", olderSessions);
+  } catch (err) {
+    container.innerHTML = `<div class="text-muted" style="padding:12px 14px;font-size:12px">Failed to load history.</div>`;
+  }
+}
+
+async function openHistoryDetail(sessionId) {
+  showAdvisorView("history-detail");
+  document.getElementById("advisor-history-view-title").textContent = "Loading…";
+  document.getElementById("advisor-history-view-meta").textContent = "";
+  document.getElementById("advisor-history-thread").innerHTML = "";
+  try {
+    const data = await api(`/api/advisor/sessions/${sessionId}`);
+    document.getElementById("advisor-history-view-title").textContent = data.title;
+    const date = new Date(data.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    document.getElementById("advisor-history-view-meta").textContent =
+      `${date} · ${data.history.length} msgs`;
+
+    const thread = document.getElementById("advisor-history-thread");
+    for (const msg of data.history) {
+      thread.appendChild(buildMessageEl(msg.role, msg.content));
+    }
+    requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
+  } catch (err) {
+    document.getElementById("advisor-history-view-title").textContent = "Failed to load";
+  }
+}
+
+// ── Input setup ──
 
 function initAdvisorInput() {
   const input = document.getElementById("advisor-input");
@@ -1413,9 +1606,12 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("new-session-btn").addEventListener("click", newSession);
   initChatInput();
 
-  // Advisor send + new session + expand
+  // Advisor — send, new session, expand, history
   document.getElementById("advisor-send-btn").addEventListener("click", () => sendAdvisorMessage());
-  document.getElementById("advisor-new-session-btn").addEventListener("click", initAdvisorSession);
+  document.getElementById("advisor-new-session-btn").addEventListener("click", createAdvisorSession);
+  document.getElementById("advisor-history-btn").addEventListener("click", openHistoryList);
+  document.getElementById("advisor-history-list-back").addEventListener("click", () => showAdvisorView("session"));
+  document.getElementById("advisor-history-view-back").addEventListener("click", () => showAdvisorView("history-list"));
   document.getElementById("advisor-expand-btn").addEventListener("click", () => {
     const sidebar = document.getElementById("advisor-sidebar");
     const btn = document.getElementById("advisor-expand-btn");
@@ -1424,6 +1620,9 @@ document.addEventListener("DOMContentLoaded", () => {
     btn.title = expanded ? "Collapse" : "Expand";
   });
   initAdvisorInput();
+
+  // Create initial session on load
+  createAdvisorSession();
 
   // Load header stats and integration status
   loadStats();

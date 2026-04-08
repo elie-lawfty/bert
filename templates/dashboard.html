@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ app_name }}</title>
+  <link rel="icon" type="image/png" href="/static/favicon.png" />
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
@@ -106,16 +107,25 @@
 
     <!-- Persistent Advisor sidebar -->
     <div id="advisor-sidebar">
+
+      <!-- Header: expand toggle + session tabs + actions + context badge -->
       <div class="advisor-sidebar-header">
-        <div class="advisor-sidebar-title-row">
+        <div class="advisor-tabs-row">
           <button class="advisor-expand-btn" id="advisor-expand-btn" title="Expand">⟨⟩</button>
-          <span class="advisor-sidebar-title">Advisor</span>
-          <button class="btn btn-ghost btn-sm" id="advisor-new-session-btn">New session</button>
+          <div class="advisor-tabs-strip" id="advisor-tabs-strip">
+            <!-- rendered by app.js -->
+          </div>
+          <div class="advisor-tab-actions">
+            <button class="icon-btn" id="advisor-new-session-btn" title="New session">＋</button>
+            <button class="icon-btn" id="advisor-history-btn" title="Session history">🕐</button>
+          </div>
         </div>
         <span id="advisor-context-badge" class="advisor-badge">—</span>
       </div>
-      <div class="chat-container">
-        <div class="chat-thread" id="advisor-thread"></div>
+
+      <!-- Session view (normal mode) -->
+      <div id="advisor-session-view" class="chat-container">
+        <div id="advisor-threads-container" class="chat-thread"></div>
         <div class="chat-input-row">
           <textarea
             id="advisor-input"
@@ -124,6 +134,27 @@
           <button class="btn btn-primary" id="advisor-send-btn">Send</button>
         </div>
       </div>
+
+      <!-- History list view -->
+      <div id="advisor-history-list" class="advisor-history-list" style="display:none">
+        <div class="advisor-history-list-header">
+          <button class="icon-btn" id="advisor-history-list-back" title="Back">←</button>
+          <span class="advisor-history-list-title">Past sessions</span>
+        </div>
+        <div id="advisor-history-list-items" class="advisor-history-items"></div>
+      </div>
+
+      <!-- History detail view (read-only) -->
+      <div id="advisor-history-view" style="display:none">
+        <div class="advisor-history-view-header">
+          <button class="icon-btn" id="advisor-history-view-back" title="Back to history">←</button>
+          <span id="advisor-history-view-title" class="advisor-history-view-title"></span>
+          <span id="advisor-history-view-meta" class="advisor-history-view-meta"></span>
+        </div>
+        <div id="advisor-history-thread" class="chat-thread"></div>
+        <div class="advisor-history-readonly-notice">Read-only — start a new session to continue this topic</div>
+      </div>
+
     </div><!-- /#advisor-sidebar -->
 
   </div><!-- /#main-layout -->

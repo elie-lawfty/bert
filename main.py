@@ -28,7 +28,7 @@ from datetime import date, timedelta
 from dotenv import load_dotenv
 import json as _json
 
-from flask import Flask, Response, jsonify, render_template, request, stream_with_context
+from flask import Flask, Response, jsonify, render_template, request, send_from_directory, stream_with_context
 
 load_dotenv()
 
@@ -63,6 +63,11 @@ app.secret_key = os.getenv("FLASK_SECRET_KEY", "dev-secret-change-me")
 def index():
     """Serve the single-page dashboard."""
     return render_template("dashboard.html", app_name=APP_NAME)
+
+
+@app.route("/favicon.ico")
+def favicon():
+    return send_from_directory(app.static_folder, "favicon.png", mimetype="image/png")
 
 
 # ---------------------------------------------------------------------------
@@ -537,7 +542,7 @@ def api_stats():
 
 @app.route("/api/advisor/session", methods=["POST"])
 def api_advisor_session():
-    """Start a new Advisor session — fetches fresh Notion data."""
+    """Create a new Advisor session (lazy — no Notion fetch until first message)."""
     try:
         result = advisor.start_session()
         return jsonify(result)
@@ -549,21 +554,27 @@ def api_advisor_session():
 @app.route("/api/advisor/message", methods=["POST"])
 def api_advisor_message():
     """
-    Send a message to the Advisor (streaming SSE). Body: { message: str }
+    Send a message to the Advisor (streaming SSE).
+    Body: { session_id: str, message: str }
 
     Streams SSE events:
-      data: {"type": "token", "text": str}
-      data: {"type": "done",  "message": str, "pending_action": str|null}
-      data: {"type": "error", "error": str}
+      data: {"type": "loading",        "message": str}
+      data: {"type": "context_loaded", "counts": dict}
+      data: {"type": "token",          "text": str, "display": str}
+      data: {"type": "done",           "message": str, "pending_action": str|null}
+      data: {"type": "error",          "error": str}
     """
     body = request.get_json(force=True, silent=True) or {}
+    session_id = body.get("session_id", "").strip()
     message = body.get("message", "").strip()
+    if not session_id:
+        return jsonify({"error": "session_id is required"}), 400
     if not message:
         return jsonify({"error": "message is required"}), 400
 
     def generate():
         try:
-            for event in advisor.stream_message(message):
+            for event in advisor.stream_message(session_id, message):
                 yield f"data: {_json.dumps(event)}\n\n"
         except Exception as exc:
             logger.error("/api/advisor/message SSE failed: %s", exc)
@@ -574,6 +585,29 @@ def api_advisor_message():
         mimetype="text/event-stream",
         headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"},
     )
+
+
+@app.route("/api/advisor/sessions")
+def api_advisor_sessions():
+    """Return metadata for all advisor sessions, newest first."""
+    try:
+        return jsonify(advisor.list_sessions())
+    except Exception as exc:
+        logger.error("/api/advisor/sessions failed: %s", exc)
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/advisor/sessions/<session_id>")
+def api_advisor_session_history(session_id: str):
+    """Return full message history for one session (read-only viewer)."""
+    try:
+        data = advisor.get_session_history(session_id)
+        if data is None:
+            return jsonify({"error": "Session not found"}), 404
+        return jsonify(data)
+    except Exception as exc:
+        logger.error("/api/advisor/sessions/%s failed: %s", session_id, exc)
+        return jsonify({"error": str(exc)}), 500
 
 
 # ---------------------------------------------------------------------------
