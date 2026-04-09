@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<!--
+  Overview B — Week-First Vertical List
+  Roadmap overview: weeks are the primary grouping, buckets are rows within each week.
+  SF Migration project, go-live May 12, 2026.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Roadmap Overview — Week-First List</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface-raised: #222636;
+    --border: #2e3347;
+    --text: #e8eaf0;
+    --text-muted: #7b82a0;
+    --accent: #6c8ef5;
+    --green: #4caf82;
+    --yellow: #e6c44a;
+    --red: #e05c5c;
+    --warning: #e6a93a;
+    --radius: 8px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  /* ── Layout ── */
+  .layout { display: flex; min-height: 100vh; }
+
+  .sidebar {
+    width: 200px;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 16px 0;
+    flex-shrink: 0;
+  }
+  .sidebar-logo {
+    padding: 8px 16px 16px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 8px;
+  }
+  .sidebar-label {
+    padding: 4px 16px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-top: 12px;
+  }
+  .sidebar-item {
+    padding: 7px 16px;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .sidebar-item.active {
+    color: var(--text);
+    background: var(--surface-raised);
+    border-right: 2px solid var(--accent);
+  }
+
+  .content { flex: 1; padding: 28px 32px; max-width: 900px; }
+
+  /* ── Page header ── */
+  .page-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    margin-bottom: 20px;
+    gap: 16px;
+  }
+  .page-title { font-size: 17px; font-weight: 700; }
+  .page-sub { font-size: 12px; color: var(--text-muted); margin-top: 3px; }
+  .golivepill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(108,142,245,0.14);
+    border: 1px solid rgba(108,142,245,0.35);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 12px;
+    border-radius: 20px;
+    white-space: nowrap;
+  }
+  .golivepill-dot {
+    width: 6px; height: 6px;
+    background: var(--accent);
+    border-radius: 50%;
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0.35; }
+  }
+
+  /* ── Section (one per week) ── */
+  .section { margin-bottom: 18px; }
+
+  .section-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--surface-raised);
+    border: 1px solid var(--border);
+    border-bottom: none;
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+  .section-week {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text);
+    flex: 1;
+  }
+  .section-count {
+    font-size: 11px;
+    color: var(--text-muted);
+    background: var(--border);
+    padding: 1px 7px;
+    border-radius: 10px;
+  }
+  .section-status-summary {
+    display: flex;
+    gap: 6px;
+  }
+  .s-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    align-self: center;
+  }
+
+  /* ── List ── */
+  .list {
+    border: 1px solid var(--border);
+    border-radius: 0 0 var(--radius) var(--radius);
+    overflow: hidden;
+    background: var(--surface);
+  }
+
+  /* Grid: [dot] [bucket name] [item count] [summary] [status badge]
+     Column widths: auto 1fr auto auto auto */
+  .list-body {
+    display: grid;
+    grid-template-columns: auto 1fr auto auto auto;
+    background: var(--surface);
+  }
+
+  .list-row {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+    gap: 0 10px;
+    padding: 7px 14px;
+    border-bottom: 1px solid var(--border);
+    min-height: 38px;
+  }
+  .list-row:last-child { border-bottom: none; }
+  .list-row:hover { background: rgba(255,255,255,0.022); }
+
+  /* Status row tints */
+  .row-green  { background: rgba(76,175,130,0.06); }
+  .row-orange { background: rgba(230,169,58,0.07); }
+  .row-red    { background: rgba(224,92,92,0.09); }
+
+  .row-green:hover  { background: rgba(76,175,130,0.10); }
+  .row-orange:hover { background: rgba(230,169,58,0.11); }
+  .row-red:hover    { background: rgba(224,92,92,0.13); }
+
+  /* Status dot */
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .dot-green  { background: var(--green); }
+  .dot-orange { background: var(--warning); }
+  .dot-red    { background: var(--red); }
+
+  /* Bucket name */
+  .row-bucket {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  /* Item count badge */
+  .item-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    min-width: 22px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 10px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .count-green  { background: rgba(76,175,130,0.18);  color: var(--green); }
+  .count-orange { background: rgba(230,169,58,0.18);  color: var(--warning); }
+  .count-red    { background: rgba(224,92,92,0.2);    color: var(--red); }
+
+  /* Summary text */
+  .row-summary {
+    font-size: 12px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  /* Status badge */
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    padding: 2px 8px;
+    border-radius: 4px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .badge-green  { color: var(--green);   background: rgba(76,175,130,0.12);  border: 1px solid rgba(76,175,130,0.3); }
+  .badge-orange { color: var(--warning); background: rgba(230,169,58,0.12);  border: 1px solid rgba(230,169,58,0.3); }
+  .badge-red    { color: var(--red);     background: rgba(224,92,92,0.15);   border: 1px solid rgba(224,92,92,0.35); }
+
+  /* ── Overdue section ── */
+  .overdue-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    background: rgba(224,92,92,0.1);
+    border: 1px solid rgba(224,92,92,0.3);
+    border-bottom: none;
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+  .overdue-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--red);
+    flex: 1;
+  }
+  .overdue-icon {
+    width: 14px; height: 14px;
+    flex-shrink: 0;
+  }
+
+  .list-overdue {
+    border: 1px solid rgba(224,92,92,0.3);
+    border-radius: 0 0 var(--radius) var(--radius);
+    overflow: hidden;
+    background: var(--surface);
+  }
+
+  /* Within overdue list: extra note row */
+  .row-note {
+    grid-column: 2 / -1;
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.4;
+    padding-bottom: 5px;
+    align-self: start;
+  }
+
+  /* ── Go-live banner ── */
+  .golive-banner {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 20px;
+    background: rgba(108,142,245,0.1);
+    border: 1px solid rgba(108,142,245,0.35);
+    border-radius: var(--radius);
+    margin-top: 8px;
+  }
+  .golive-icon {
+    width: 36px; height: 36px;
+    background: var(--accent);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .golive-text { flex: 1; }
+  .golive-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .golive-sub {
+    font-size: 12px;
+    color: rgba(108,142,245,0.7);
+    margin-top: 1px;
+  }
+  .golive-date-pill {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--accent);
+    background: rgba(108,142,245,0.14);
+    border: 1px solid rgba(108,142,245,0.35);
+    padding: 6px 14px;
+    border-radius: 20px;
+    white-space: nowrap;
+  }
+
+  /* ── Divider ── */
+  .week-divider {
+    height: 1px;
+    background: var(--border);
+    margin: 4px 0 18px;
+    opacity: 0.5;
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <div class="sidebar-logo">SF Migration</div>
+    <div class="sidebar-label">Daily</div>
+    <div class="sidebar-item">Morning brief</div>
+    <div class="sidebar-item">Brain dump</div>
+    <div class="sidebar-label">Project</div>
+    <div class="sidebar-item active">Roadmap</div>
+    <div class="sidebar-item">Open items</div>
+    <div class="sidebar-item">Decisions</div>
+    <div class="sidebar-item">Stakeholders</div>
+    <div class="sidebar-label">Settings</div>
+    <div class="sidebar-item">Preferences</div>
+  </div>
+
+  <!-- Main content -->
+  <div class="content">
+
+    <!-- Page header -->
+    <div class="page-header">
+      <div>
+        <div class="page-title">Roadmap Overview</div>
+        <div class="page-sub">SF Migration &mdash; Week-by-week view &middot; As of Apr 3, 2026</div>
+      </div>
+      <div class="golivepill">
+        <span class="golivepill-dot"></span>
+        Go-live May 12 &mdash; 39 days
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════
+         OVERDUE section
+    ═══════════════════════════════════════════ -->
+    <div class="section">
+      <div class="overdue-header">
+        <svg class="overdue-icon" viewBox="0 0 14 14" fill="none">
+          <path d="M7 1.5C3.96 1.5 1.5 3.96 1.5 7C1.5 10.04 3.96 12.5 7 12.5C10.04 12.5 12.5 10.04 12.5 7C12.5 3.96 10.04 1.5 7 1.5ZM7 8C6.72 8 6.5 7.78 6.5 7.5V4.5C6.5 4.22 6.72 4 7 4C7.28 4 7.5 4.22 7.5 4.5V7.5C7.5 7.78 7.28 8 7 8ZM7 10C6.72 10 6.5 9.78 6.5 9.5C6.5 9.22 6.72 9 7 9C7.28 9 7.5 9.22 7.5 9.5C7.5 9.78 7.28 10 7 10Z" fill="#e05c5c"/>
+        </svg>
+        <span class="overdue-title">Past Due / Overdue</span>
+        <span style="font-size:11px;color:var(--red);font-weight:600;">1 item</span>
+      </div>
+      <div class="list-overdue">
+        <div class="list-body">
+          <div class="list-row row-red">
+            <span class="status-dot dot-red"></span>
+            <span class="row-bucket">IS Training</span>
+            <span class="item-count count-red">1</span>
+            <span class="row-summary">IS data migration validation sign-off — overdue Apr 1</span>
+            <span class="status-badge badge-red">Blocked</span>
+            <div class="row-note">FSM waiting on row count approval. Blocks full training schedule. Escalate to Elie immediately.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════
+         WEEK 1: Apr 7–11
+    ═══════════════════════════════════════════ -->
+    <div class="section">
+      <div class="section-header">
+        <span class="section-week">Week of Apr 7 – 11</span>
+        <div class="section-status-summary">
+          <span class="s-dot" style="background:var(--warning);"></span>
+          <span class="s-dot" style="background:var(--red);"></span>
+          <span class="s-dot" style="background:var(--warning);"></span>
+          <span class="s-dot" style="background:var(--green);"></span>
+        </div>
+        <span class="section-count">8 items</span>
+      </div>
+      <div class="list">
+        <div class="list-body">
+
+          <div class="list-row row-orange">
+            <span class="status-dot dot-orange"></span>
+            <span class="row-bucket">IS Training</span>
+            <span class="item-count count-orange">3</span>
+            <span class="row-summary">IS orientation, dataset review, FSM intro sessions</span>
+            <span class="status-badge badge-orange">At Risk</span>
+          </div>
+
+          <div class="list-row row-red">
+            <span class="status-dot dot-red"></span>
+            <span class="row-bucket">Data Mapping</span>
+            <span class="item-count count-red">2</span>
+            <span class="row-summary">Field mapping review — blocked, Ken not yet engaged (stalled 8d)</span>
+            <span class="status-badge badge-red">Blocked</span>
+          </div>
+
+          <div class="list-row row-orange">
+            <span class="status-dot dot-orange"></span>
+            <span class="row-bucket">No-Case Process</span>
+            <span class="item-count count-orange">1</span>
+            <span class="row-summary">FSM intake process discovery (doc not yet started)</span>
+            <span class="status-badge badge-orange">At Risk</span>
+          </div>
+
+          <div class="list-row row-green">
+            <span class="status-dot dot-green"></span>
+            <span class="row-bucket">QC / User Stories</span>
+            <span class="item-count count-green">2</span>
+            <span class="row-summary">Renée deliverable due Apr 5; QC matrix setup underway</span>
+            <span class="status-badge badge-green">On Track</span>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════
+         WEEK 2: Apr 14–18
+    ═══════════════════════════════════════════ -->
+    <div class="section">
+      <div class="section-header">
+        <span class="section-week">Week of Apr 14 – 18</span>
+        <div class="section-status-summary">
+          <span class="s-dot" style="background:var(--warning);"></span>
+          <span class="s-dot" style="background:var(--red);"></span>
+          <span class="s-dot" style="background:var(--warning);"></span>
+          <span class="s-dot" style="background:var(--green);"></span>
+        </div>
+        <span class="section-count">7 items</span>
+      </div>
+      <div class="list">
+        <div class="list-body">
+
+          <div class="list-row row-orange">
+            <span class="status-dot dot-orange"></span>
+            <span class="row-bucket">IS Training</span>
+            <span class="item-count count-orange">2</span>
+            <span class="row-summary">Role-based training modules; workflow walkthroughs with FSM</span>
+            <span class="status-badge badge-orange">At Risk</span>
+          </div>
+
+          <div class="list-row row-red">
+            <span class="status-dot dot-red"></span>
+            <span class="row-bucket">Data Mapping</span>
+            <span class="item-count count-red">2</span>
+            <span class="row-summary">Legacy data clean-up; migration validation run (Ken must re-engage)</span>
+            <span class="status-badge badge-red">Blocked</span>
+          </div>
+
+          <div class="list-row row-orange">
+            <span class="status-dot dot-orange"></span>
+            <span class="row-bucket">No-Case Process</span>
+            <span class="item-count count-orange">2</span>
+            <span class="row-summary">Draft process doc; FSM review &amp; feedback round</span>
+            <span class="status-badge badge-orange">At Risk</span>
+          </div>
+
+          <div class="list-row row-green">
+            <span class="status-dot dot-green"></span>
+            <span class="row-bucket">Go-Live Prep</span>
+            <span class="item-count count-green">1</span>
+            <span class="row-summary">Cutover run-book draft; IT environment checklist</span>
+            <span class="status-badge badge-green">On Track</span>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════
+         WEEK 3: Apr 21–25
+    ═══════════════════════════════════════════ -->
+    <div class="section">
+      <div class="section-header">
+        <span class="section-week">Week of Apr 21 – 25</span>
+        <div class="section-status-summary">
+          <span class="s-dot" style="background:var(--warning);"></span>
+          <span class="s-dot" style="background:var(--warning);"></span>
+          <span class="s-dot" style="background:var(--green);"></span>
+          <span class="s-dot" style="background:var(--warning);"></span>
+        </div>
+        <span class="section-count">6 items</span>
+      </div>
+      <div class="list">
+        <div class="list-body">
+
+          <div class="list-row row-orange">
+            <span class="status-dot dot-orange"></span>
+            <span class="row-bucket">IS Training</span>
+            <span class="item-count count-orange">1</span>
+            <span class="row-summary">Remediation sessions &amp; sign-off checkpoint</span>
+            <span class="status-badge badge-orange">At Risk</span>
+          </div>
+
+          <div class="list-row row-orange">
+            <span class="status-dot dot-orange"></span>
+            <span class="row-bucket">No-Case Process</span>
+            <span class="item-count count-orange">1</span>
+            <span class="row-summary">Sign-off &amp; lock no-case workflow with FSM</span>
+            <span class="status-badge badge-orange">At Risk</span>
+          </div>
+
+          <div class="list-row row-green">
+            <span class="status-dot dot-green"></span>
+            <span class="row-bucket">Go-Live Prep</span>
+            <span class="item-count count-green">2</span>
+            <span class="row-summary">UAT sign-off; production configuration freeze</span>
+            <span class="status-badge badge-green">On Track</span>
+          </div>
+
+          <div class="list-row row-orange">
+            <span class="status-dot dot-orange"></span>
+            <span class="row-bucket">Stakeholder Comms</span>
+            <span class="item-count count-orange">2</span>
+            <span class="row-summary">Todd &amp; Andrew briefing; FSM decision comms package</span>
+            <span class="status-badge badge-orange">At Risk</span>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════
+         WEEK 4: Apr 28–May 2
+    ═══════════════════════════════════════════ -->
+    <div class="section">
+      <div class="section-header">
+        <span class="section-week">Week of Apr 28 – May 2</span>
+        <div class="section-status-summary">
+          <span class="s-dot" style="background:var(--green);"></span>
+          <span class="s-dot" style="background:var(--warning);"></span>
+        </div>
+        <span class="section-count">4 items</span>
+      </div>
+      <div class="list">
+        <div class="list-body">
+
+          <div class="list-row row-green">
+            <span class="status-dot dot-green"></span>
+            <span class="row-bucket">Go-Live Prep</span>
+            <span class="item-count count-green">3</span>
+            <span class="row-summary">Parallel run, rollback plan finalized, help-desk briefing</span>
+            <span class="status-badge badge-green">On Track</span>
+          </div>
+
+          <div class="list-row row-orange">
+            <span class="status-dot dot-orange"></span>
+            <span class="row-bucket">Stakeholder Comms</span>
+            <span class="item-count count-orange">1</span>
+            <span class="row-summary">End-user announcement; Bitty &amp; Nathan comms draft sent</span>
+            <span class="status-badge badge-orange">At Risk</span>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════
+         WEEK 5: May 5–9
+    ═══════════════════════════════════════════ -->
+    <div class="section">
+      <div class="section-header">
+        <span class="section-week">Week of May 5 – 9</span>
+        <div class="section-status-summary">
+          <span class="s-dot" style="background:var(--green);"></span>
+          <span class="s-dot" style="background:var(--warning);"></span>
+        </div>
+        <span class="section-count">3 items</span>
+      </div>
+      <div class="list">
+        <div class="list-body">
+
+          <div class="list-row row-green">
+            <span class="status-dot dot-green"></span>
+            <span class="row-bucket">Go-Live Prep</span>
+            <span class="item-count count-green">2</span>
+            <span class="row-summary">Final readiness review; war-room setup &amp; support schedule</span>
+            <span class="status-badge badge-green">On Track</span>
+          </div>
+
+          <div class="list-row row-orange">
+            <span class="status-dot dot-orange"></span>
+            <span class="row-bucket">IS Training</span>
+            <span class="item-count count-orange">1</span>
+            <span class="row-summary">Final IS sign-off — pending FSM row count approval</span>
+            <span class="status-badge badge-orange">At Risk</span>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════
+         GO-LIVE BANNER — May 12
+    ═══════════════════════════════════════════ -->
+    <div class="golive-banner">
+      <div class="golive-icon">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+          <path d="M3 9.5L7 13.5L15 4.5" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div class="golive-text">
+        <div class="golive-title">Go-Live — SF Migration</div>
+        <div class="golive-sub">Healthcare &amp; Social Services &middot; Elie (PM) &middot; Todd (exec approval) &middot; All systems go</div>
+      </div>
+      <div class="golive-date-pill">May 12, 2026</div>
+    </div>
+
+  </div><!-- /content -->
+</div><!-- /layout -->
+</body>
+</html>

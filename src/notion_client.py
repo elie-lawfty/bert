@@ -583,6 +583,10 @@ def create_item(item: dict) -> str:
     return result["id"]
 
 
+VALID_DECISION_STATUSES = frozenset({"Made", "Needs input", "Communicated", "Deferred", "Archived"})
+VALID_CONVERSATION_STATUSES = frozenset({"Pending", "Nudge sent", "Happened", "Deferred", "Cancelled"})
+
+
 def create_decision(decision: dict) -> str:
     """
     Create a new page in the Decisions database.
@@ -595,9 +599,8 @@ def create_decision(decision: dict) -> str:
         _dry_run_log("create_decision", db=os.getenv("NOTION_DECISIONS_DB_ID"), **decision)
         return "dry-run-id"
     db_id = os.getenv("NOTION_DECISIONS_DB_ID")
-    _VALID_DECISION_STATUSES = {"Made", "Needs input", "Communicated", "Deferred", "Archived"}
     raw_status = decision.get("status", "Made")
-    status = raw_status if raw_status in _VALID_DECISION_STATUSES else "Made"
+    status = raw_status if raw_status in VALID_DECISION_STATUSES else "Made"
 
     properties = {
         "Title": _prop_title(decision.get("title", "")),
@@ -642,9 +645,8 @@ def create_conversation(conversation: dict) -> str:
         if matches:
             block_ids.append({"id": matches[0]["id"]})
 
-    _VALID_CONVERSATION_STATUSES = {"Pending", "Nudge sent", "Happened", "Deferred", "Cancelled"}
     raw_status = conversation.get("status", "Pending")
-    status = raw_status if raw_status in _VALID_CONVERSATION_STATUSES else "Pending"
+    status = raw_status if raw_status in VALID_CONVERSATION_STATUSES else "Pending"
 
     properties = {
         "Topic": _prop_title(conversation.get("topic") or conversation.get("title", "")),
