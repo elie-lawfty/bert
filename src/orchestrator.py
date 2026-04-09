@@ -28,25 +28,21 @@ logger = logging.getLogger(__name__)
 # Brief cache
 # ---------------------------------------------------------------------------
 
-_morning_brief_cache: dict | None = None
-_morning_brief_timestamp: datetime | None = None
-
-_evening_brief_cache: dict | None = None
-_evening_brief_timestamp: datetime | None = None
-
-_weekly_review_cache: dict | None = None
-_weekly_review_timestamp: datetime | None = None
-
-_overview_cache: dict | None = None
-_overview_timestamp: datetime | None = None
-
 CACHE_TTL_HOURS = 4
 
+_CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cache")
+os.makedirs(_CACHE_DIR, exist_ok=True)
+
+_brief_state: dict[str, dict] = {
+    name: {"cache": None, "ts": None}
+    for name in ("morning", "evening", "weekly", "overview")
+}
+
 _DISK_CACHE_FILES = {
-    "morning": "brief_morning.json",
-    "evening": "brief_evening.json",
-    "weekly": "brief_weekly.json",
-    "overview": "brief_overview.json",
+    "morning": os.path.join(_CACHE_DIR, "brief_morning.json"),
+    "evening": os.path.join(_CACHE_DIR, "brief_evening.json"),
+    "weekly":  os.path.join(_CACHE_DIR, "brief_weekly.json"),
+    "overview": os.path.join(_CACHE_DIR, "brief_overview.json"),
 }
 
 
@@ -86,6 +82,32 @@ def _load_brief_from_disk(name: str) -> tuple[dict | None, datetime | None]:
     except Exception as exc:
         logger.warning("Could not load %s brief from disk: %s", name, exc)
         return None, None
+
+
+def _get_brief(name: str, force: bool, generator) -> dict | None:
+    """
+    Shared getter for all four brief types.
+
+    Checks memory cache, then disk cache (same calendar day).
+    Returns None if neither is available — callers should show a Generate button.
+
+    Args:
+        name:      One of "morning", "evening", "weekly", "overview".
+        force:     If True, regenerate regardless of cache state.
+        generator: Callable that generates and caches the brief.
+    """
+    state = _brief_state[name]
+    if force:
+        return generator()
+    if _cache_is_fresh(state["ts"]):
+        return state["cache"]
+    brief, ts = _load_brief_from_disk(name)
+    if brief is not None and _disk_cache_is_today(ts):
+        state["cache"] = brief
+        state["ts"] = ts
+        logger.info("Loaded %s from disk (generated at %s).", name, ts)
+        return brief
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -386,13 +408,11 @@ def generate_morning_brief() -> dict:
     """
     Gather all data sources and ask Claude to generate the morning brief.
 
-    Data is fetched in parallel where possible. The result is stored in
-    `_morning_brief_cache` with a timestamp. The cache expires after 4 hours.
+    Data is fetched in parallel where possible. The result is cached in
+    `_brief_state["morning"]` with a timestamp. The cache expires after 4 hours.
 
     Returns the brief as a dict with the structure defined in MORNING_BRIEF prompt.
     """
-    global _morning_brief_cache, _morning_brief_timestamp
-
     logger.info("Generating morning brief...")
 
     # Parallel data fetch
@@ -456,41 +476,17 @@ def generate_morning_brief() -> dict:
         logger.error("Morning brief: Claude returned invalid JSON: %s", exc)
         brief = {"error": "Failed to parse Claude response", "raw": raw}
 
-    _morning_brief_cache = brief
-    _morning_brief_timestamp = datetime.utcnow()
-    _save_brief_to_disk("morning", brief, _morning_brief_timestamp)
+    ts = datetime.utcnow()
+    _brief_state["morning"]["cache"] = brief
+    _brief_state["morning"]["ts"] = ts
+    _save_brief_to_disk("morning", brief, ts)
     logger.info("Morning brief generated and cached.")
     return brief
 
 
 def get_morning_brief(force: bool = False) -> dict | None:
-    """
-    Return the morning brief if a fresh cache exists, else None.
-
-    Checks memory cache first, then disk cache (valid for the same calendar
-    day). Returns None if neither is available — callers should show a
-    Generate button rather than auto-triggering a Claude call.
-
-    Args:
-        force: If True, regenerate regardless of cache state.
-    """
-    global _morning_brief_cache, _morning_brief_timestamp
-
-    if force:
-        return generate_morning_brief()
-
-    if _cache_is_fresh(_morning_brief_timestamp):
-        return _morning_brief_cache
-
-    # Try disk cache — valid for the whole calendar day
-    brief, ts = _load_brief_from_disk("morning")
-    if brief is not None and _disk_cache_is_today(ts):
-        _morning_brief_cache = brief
-        _morning_brief_timestamp = ts
-        logger.info("Loaded morning brief from disk (generated at %s).", ts)
-        return brief
-
-    return None
+    """Return the morning brief if a fresh cache exists, else None."""
+    return _get_brief("morning", force, generate_morning_brief)
 
 
 # ---------------------------------------------------------------------------
@@ -501,13 +497,11 @@ def generate_evening_brief() -> dict:
     """
     Gather all data sources and ask Claude to generate the evening brief.
 
-    Data is fetched in parallel where possible. The result is stored in
-    `_evening_brief_cache` with a timestamp. The cache expires after 4 hours.
+    Data is fetched in parallel where possible. The result is cached in
+    `_brief_state["evening"]` with a timestamp. The cache expires after 4 hours.
 
     Returns the brief as a dict with the structure defined in EVENING_BRIEF prompt.
     """
-    global _evening_brief_cache, _evening_brief_timestamp
-
     logger.info("Generating evening brief...")
 
     # Parallel data fetch
@@ -568,39 +562,17 @@ def generate_evening_brief() -> dict:
         logger.error("Evening brief: Claude returned invalid JSON: %s", exc)
         brief = {"error": "Failed to parse Claude response", "raw": raw}
 
-    _evening_brief_cache = brief
-    _evening_brief_timestamp = datetime.utcnow()
-    _save_brief_to_disk("evening", brief, _evening_brief_timestamp)
+    ts = datetime.utcnow()
+    _brief_state["evening"]["cache"] = brief
+    _brief_state["evening"]["ts"] = ts
+    _save_brief_to_disk("evening", brief, ts)
     logger.info("Evening brief generated and cached.")
     return brief
 
 
 def get_evening_brief(force: bool = False) -> dict | None:
-    """
-    Return the evening brief if a fresh cache exists, else None.
-
-    Checks memory cache first, then disk cache (valid for the same calendar
-    day). Returns None if neither is available.
-
-    Args:
-        force: If True, regenerate regardless of cache state.
-    """
-    global _evening_brief_cache, _evening_brief_timestamp
-
-    if force:
-        return generate_evening_brief()
-
-    if _cache_is_fresh(_evening_brief_timestamp):
-        return _evening_brief_cache
-
-    brief, ts = _load_brief_from_disk("evening")
-    if brief is not None and _disk_cache_is_today(ts):
-        _evening_brief_cache = brief
-        _evening_brief_timestamp = ts
-        logger.info("Loaded evening brief from disk (generated at %s).", ts)
-        return brief
-
-    return None
+    """Return the evening brief if a fresh cache exists, else None."""
+    return _get_brief("evening", force, generate_evening_brief)
 
 
 # ---------------------------------------------------------------------------
@@ -612,8 +584,6 @@ def generate_weekly_review() -> dict:
     Gather Notion data and ask Claude to generate the weekly review.
     Cached to disk as brief_weekly.json, valid for the same calendar day.
     """
-    global _weekly_review_cache, _weekly_review_timestamp
-
     logger.info("Generating weekly review...")
 
     data = {}
@@ -653,33 +623,17 @@ def generate_weekly_review() -> dict:
         logger.error("Weekly review: Claude returned invalid JSON: %s", exc)
         review = {"error": "Failed to parse Claude response", "raw": raw}
 
-    _weekly_review_cache = review
-    _weekly_review_timestamp = datetime.utcnow()
-    _save_brief_to_disk("weekly", review, _weekly_review_timestamp)
+    ts = datetime.utcnow()
+    _brief_state["weekly"]["cache"] = review
+    _brief_state["weekly"]["ts"] = ts
+    _save_brief_to_disk("weekly", review, ts)
     logger.info("Weekly review generated and cached.")
     return review
 
 
 def get_weekly_review(force: bool = False) -> dict | None:
-    """
-    Return the weekly review if a fresh cache exists (same calendar day), else None.
-    """
-    global _weekly_review_cache, _weekly_review_timestamp
-
-    if force:
-        return generate_weekly_review()
-
-    if _cache_is_fresh(_weekly_review_timestamp):
-        return _weekly_review_cache
-
-    review, ts = _load_brief_from_disk("weekly")
-    if review is not None and _disk_cache_is_today(ts):
-        _weekly_review_cache = review
-        _weekly_review_timestamp = ts
-        logger.info("Loaded weekly review from disk (generated at %s).", ts)
-        return review
-
-    return None
+    """Return the weekly review if a fresh cache exists (same calendar day), else None."""
+    return _get_brief("weekly", force, generate_weekly_review)
 
 
 # ---------------------------------------------------------------------------
@@ -718,8 +672,6 @@ def generate_overview() -> dict:
     the roadmap overview. Cached to disk as brief_overview.json, valid for
     the same calendar day.
     """
-    global _overview_cache, _overview_timestamp
-
     logger.info("Generating roadmap overview...")
 
     weeks = _compute_overview_weeks(8)
@@ -764,28 +716,14 @@ def generate_overview() -> dict:
 
     result["weeks"] = weeks
 
-    _overview_cache = result
-    _overview_timestamp = datetime.utcnow()
-    _save_brief_to_disk("overview", result, _overview_timestamp)
+    ts = datetime.utcnow()
+    _brief_state["overview"]["cache"] = result
+    _brief_state["overview"]["ts"] = ts
+    _save_brief_to_disk("overview", result, ts)
     logger.info("Roadmap overview generated and cached.")
     return result
 
 
 def get_overview(force: bool = False) -> dict | None:
     """Return the overview if a fresh cache exists (same calendar day), else None."""
-    global _overview_cache, _overview_timestamp
-
-    if force:
-        return generate_overview()
-
-    if _cache_is_fresh(_overview_timestamp):
-        return _overview_cache
-
-    result, ts = _load_brief_from_disk("overview")
-    if result is not None and _disk_cache_is_today(ts):
-        _overview_cache = result
-        _overview_timestamp = ts
-        logger.info("Loaded overview from disk (generated at %s).", ts)
-        return result
-
-    return None
+    return _get_brief("overview", force, generate_overview)

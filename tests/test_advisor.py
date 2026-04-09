@@ -6,9 +6,6 @@ Tests for advisor.py session lifecycle and message handling.
 Notion and Claude API calls are fully mocked — no external calls are made.
 """
 
-import sys, os
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-
 import pytest
 from unittest.mock import MagicMock, patch
 from datetime import datetime

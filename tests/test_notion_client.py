@@ -5,9 +5,6 @@ Tests for notion_client.py property builders, extractors, and page parsers.
 No Notion API calls are made — all tests operate on plain dicts.
 """
 
-import sys, os
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-
 import notion_client as nc
 
 

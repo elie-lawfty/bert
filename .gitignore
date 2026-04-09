@@ -6,9 +6,8 @@ token.json
 google_credentials/
 
 # Runtime / generated
-vtpm.log
-brief_morning.json
-brief_evening.json
+logs/
+cache/
 
 # Python
 __pycache__/
@@ -22,7 +21,6 @@ venv/
 .DS_Store
 
 # Debug / scratch
-___debug/
 .claude/
 
 # Local Claude Code instructions

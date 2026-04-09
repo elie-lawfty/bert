@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<!--
+  Overview C — Bucket Swimlanes
+  Roadmap overview: each bucket is a swimlane card with a horizontal timeline bar.
+  SF Migration project, go-live May 12, 2026.
+  Timeline: Apr 7 – May 12 (5.5 weeks). Weeks share a fixed horizontal scale.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Roadmap Overview — Bucket Swimlanes</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface-raised: #222636;
+    --border: #2e3347;
+    --text: #e8eaf0;
+    --text-muted: #7b82a0;
+    --accent: #6c8ef5;
+    --green: #4caf82;
+    --yellow: #e6c44a;
+    --red: #e05c5c;
+    --warning: #e6a93a;
+    --radius: 8px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+    /* Timeline column widths — 8-week fixed lookahead */
+    --col-w: 100px;
+    --lane-left: 220px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  /* ── Layout ── */
+  .layout { display: flex; min-height: 100vh; }
+
+  .sidebar {
+    width: 200px;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 16px 0;
+    flex-shrink: 0;
+  }
+  .sidebar-logo {
+    padding: 8px 16px 16px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 8px;
+  }
+  .sidebar-label {
+    padding: 4px 16px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-top: 12px;
+  }
+  .sidebar-item {
+    padding: 7px 16px;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .sidebar-item.active {
+    color: var(--text);
+    background: var(--surface-raised);
+    border-right: 2px solid var(--accent);
+  }
+
+  .content { flex: 1; padding: 28px 32px; overflow-x: auto; }
+
+  /* ── Page header ── */
+  .page-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    margin-bottom: 20px;
+    gap: 16px;
+  }
+  .page-title { font-size: 17px; font-weight: 700; }
+  .page-sub { font-size: 12px; color: var(--text-muted); margin-top: 3px; }
+  .golivepill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(108,142,245,0.14);
+    border: 1px solid rgba(108,142,245,0.35);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 12px;
+    border-radius: 20px;
+    white-space: nowrap;
+  }
+  .golivepill-dot {
+    width: 6px; height: 6px;
+    background: var(--accent);
+    border-radius: 50%;
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0.35; }
+  }
+
+  /* ── Timeline ruler ── */
+  /* The ruler and all swimlane timeline sections must align to the same grid.
+     We use a flex row: [lane-info (--lane-left)] [timeline cells (6 × --col-w)] */
+
+  .timeline-container {
+    min-width: calc(var(--lane-left) + 8 * var(--col-w));
+  }
+
+  .ruler {
+    display: flex;
+    border: 1px solid var(--border);
+    border-radius: var(--radius) var(--radius) 0 0;
+    background: var(--surface-raised);
+    overflow: hidden;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+
+  .ruler-left {
+    width: var(--lane-left);
+    flex-shrink: 0;
+    padding: 8px 14px;
+    border-right: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+  }
+  .ruler-left-label {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+  }
+
+  .ruler-weeks {
+    display: flex;
+    flex: 1;
+  }
+
+  .ruler-week {
+    width: var(--col-w);
+    flex-shrink: 0;
+    padding: 8px 10px;
+    border-right: 1px solid var(--border);
+    text-align: center;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .ruler-week:last-child { border-right: none; }
+  .ruler-week-golive {
+    color: var(--accent);
+    background: rgba(108,142,245,0.07);
+    border-bottom: 2px solid rgba(108,142,245,0.3);
+  }
+
+  /* ── Swimlane cards ── */
+  .lanes-wrap {
+    border: 1px solid var(--border);
+    border-top: none;
+    border-radius: 0 0 var(--radius) var(--radius);
+    overflow: hidden;
+    background: var(--surface);
+  }
+
+  .swimlane {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    min-height: 110px;
+  }
+  .swimlane:last-child { border-bottom: none; }
+
+  /* ── Lane info panel (left) ── */
+  .lane-info {
+    width: var(--lane-left);
+    flex-shrink: 0;
+    padding: 14px 16px;
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: var(--surface-raised);
+  }
+
+  .lane-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.2;
+  }
+
+  .lane-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    padding: 2px 8px;
+    border-radius: 4px;
+    width: fit-content;
+  }
+  .badge-dot {
+    width: 5px; height: 5px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .badge-green  { color: var(--green);   background: rgba(76,175,130,0.12);  border: 1px solid rgba(76,175,130,0.3); }
+  .badge-orange { color: var(--warning); background: rgba(230,169,58,0.12);  border: 1px solid rgba(230,169,58,0.3); }
+  .badge-red    { color: var(--red);     background: rgba(224,92,92,0.15);   border: 1px solid rgba(224,92,92,0.35); }
+
+  .dot-green  { background: var(--green); }
+  .dot-orange { background: var(--warning); }
+  .dot-red    { background: var(--red); }
+
+  .lane-count {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .lane-count strong { color: var(--text); }
+
+  .lane-desc {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.4;
+    margin-top: 2px;
+  }
+
+  /* ── Lane timeline (right) ── */
+  .lane-timeline {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    padding: 12px 14px 10px;
+    position: relative;
+    min-width: 0;
+  }
+
+  /* Week columns grid lines (visual) */
+  .lane-grid {
+    display: flex;
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    pointer-events: none;
+  }
+  .lane-grid-col {
+    flex: 1;
+    border-right: 1px solid rgba(46,51,71,0.5);
+  }
+  .lane-grid-col:last-child { border-right: none; }
+  /* Go-live week: subtle accent tint on col 6 */
+  .lane-grid-col-golive {
+    background: rgba(108,142,245,0.03);
+    border-left: 1px solid rgba(108,142,245,0.15);
+  }
+
+  /* ── The actual bar ── */
+  /* Bar row: 6 cells matching ruler columns */
+  .bar-row {
+    display: flex;
+    align-items: center;
+    height: 28px;
+    margin-top: 8px;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Each bar cell is one week wide */
+  .bar-cell {
+    flex: 1;
+    height: 100%;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* The colored fill segment inside a bar cell */
+  .bar-fill {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    border-radius: 0;
+  }
+  .bar-fill-start { border-radius: 6px 0 0 6px; }
+  .bar-fill-end   { border-radius: 0 6px 6px 0; }
+  .bar-fill-only  { border-radius: 6px; }
+
+  /* Status fill colors */
+  .fill-green  { background: rgba(76,175,130,0.22);  border-top: 2px solid rgba(76,175,130,0.5);  border-bottom: 2px solid rgba(76,175,130,0.5); }
+  .fill-orange { background: rgba(230,169,58,0.2);   border-top: 2px solid rgba(230,169,58,0.45); border-bottom: 2px solid rgba(230,169,58,0.45); }
+  .fill-red    { background: rgba(224,92,92,0.2);    border-top: 2px solid rgba(224,92,92,0.45);  border-bottom: 2px solid rgba(224,92,92,0.45); }
+  .fill-accent { background: rgba(108,142,245,0.22); border-top: 2px solid rgba(108,142,245,0.5); border-bottom: 2px solid rgba(108,142,245,0.5); }
+
+  /* Left border on first filled cell */
+  .bar-fill-start { border-left: 2px solid; }
+  .fill-green.bar-fill-start  { border-left-color: rgba(76,175,130,0.6); }
+  .fill-orange.bar-fill-start { border-left-color: rgba(230,169,58,0.6); }
+  .fill-red.bar-fill-start    { border-left-color: rgba(224,92,92,0.6); }
+
+  /* Right border on last filled cell */
+  .bar-fill-end { border-right: 2px solid; }
+  .fill-green.bar-fill-end  { border-right-color: rgba(76,175,130,0.6); }
+  .fill-orange.bar-fill-end { border-right-color: rgba(230,169,58,0.6); }
+  .fill-red.bar-fill-end    { border-right-color: rgba(224,92,92,0.6); }
+
+  /* Item count dot inside bar */
+  .bar-dot {
+    position: relative;
+    z-index: 2;
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .bar-dot-green  { background: rgba(76,175,130,0.35);  color: var(--green);   border: 1px solid rgba(76,175,130,0.5); }
+  .bar-dot-orange { background: rgba(230,169,58,0.3);   color: var(--warning); border: 1px solid rgba(230,169,58,0.5); }
+  .bar-dot-red    { background: rgba(224,92,92,0.3);    color: var(--red);     border: 1px solid rgba(224,92,92,0.5); }
+  .bar-dot-accent { background: rgba(108,142,245,0.3);  color: var(--accent);  border: 1px solid rgba(108,142,245,0.5); }
+
+  /* Empty cell in bar */
+  .bar-cell-empty { flex: 1; }
+
+  /* ── Bullet list below bar ── */
+  .lane-bullets {
+    margin-top: 10px;
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .lane-bullet {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.35;
+  }
+  .lane-bullet::before {
+    content: '·';
+    flex-shrink: 0;
+    margin-top: -1px;
+    font-size: 14px;
+    line-height: 1.2;
+  }
+
+  /* ── Today marker ── */
+  /* "Today" = Apr 3, which falls before the first week column.
+     We render it as a note in the ruler-left area. */
+  .today-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: rgba(108,142,245,0.14);
+    border: 1px solid rgba(108,142,245,0.3);
+    color: var(--accent);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 10px;
+  }
+
+  /* ── Legend row ── */
+  .legend {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    margin-top: 16px;
+    padding: 10px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    width: fit-content;
+  }
+  .legend-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text-muted);
+    margin-right: 4px;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .legend-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .legend-bar {
+    width: 22px; height: 8px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <div class="sidebar-logo">SF Migration</div>
+    <div class="sidebar-label">Daily</div>
+    <div class="sidebar-item">Morning brief</div>
+    <div class="sidebar-item">Brain dump</div>
+    <div class="sidebar-label">Project</div>
+    <div class="sidebar-item active">Roadmap</div>
+    <div class="sidebar-item">Open items</div>
+    <div class="sidebar-item">Decisions</div>
+    <div class="sidebar-item">Stakeholders</div>
+    <div class="sidebar-label">Settings</div>
+    <div class="sidebar-item">Preferences</div>
+  </div>
+
+  <!-- Main content -->
+  <div class="content">
+
+    <!-- Page header -->
+    <div class="page-header">
+      <div>
+        <div class="page-title">Roadmap Overview</div>
+        <div class="page-sub">SF Migration &mdash; Swimlane view &middot; As of Apr 3, 2026</div>
+      </div>
+      <div class="golivepill">
+        <span class="golivepill-dot"></span>
+        Go-live May 12 &mdash; 39 days
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════
+         TIMELINE CONTAINER
+    ═══════════════════════════════════════════ -->
+    <div class="timeline-container">
+
+      <!-- Ruler (sticky header) -->
+      <div class="ruler">
+        <div class="ruler-left">
+          <span class="ruler-left-label">Scope bucket</span>
+        </div>
+        <div class="ruler-weeks">
+          <div class="ruler-week">Apr 7–11</div>
+          <div class="ruler-week">Apr 14–18</div>
+          <div class="ruler-week">Apr 21–25</div>
+          <div class="ruler-week">Apr 28–May 2</div>
+          <div class="ruler-week">May 5–9</div>
+          <div class="ruler-week ruler-week-golive">May 12–16</div>
+          <div class="ruler-week">May 19–23</div>
+          <div class="ruler-week">May 26–30</div>
+        </div>
+      </div>
+
+      <!-- Swimlane cards -->
+      <div class="lanes-wrap">
+
+        <!-- ───────────────────────────────────────────
+             LANE 1: IS Training — orange
+        ─────────────────────────────────────────── -->
+        <div class="swimlane">
+          <div class="lane-info">
+            <div class="lane-name">IS Training</div>
+            <div class="lane-badge badge-orange">
+              <span class="badge-dot dot-orange"></span>
+              At Risk
+            </div>
+            <div class="lane-count"><strong>10</strong> total items</div>
+            <div class="lane-desc">Sign-off pending; FSM waiting on row count approval. Overdue since Apr 1.</div>
+          </div>
+          <div class="lane-timeline">
+            <!-- grid lines -->
+            <div class="lane-grid">
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col lane-grid-col-golive"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+            </div>
+            <!-- bar -->
+            <div class="bar-row">
+              <!-- Apr 7–11: 3 items -->
+              <div class="bar-cell">
+                <div class="bar-fill fill-orange bar-fill-start"></div>
+                <span class="bar-dot bar-dot-orange">3</span>
+              </div>
+              <!-- Apr 14–18: 2 items -->
+              <div class="bar-cell">
+                <div class="bar-fill fill-orange"></div>
+                <span class="bar-dot bar-dot-orange">2</span>
+              </div>
+              <!-- Apr 21–25: 1 item -->
+              <div class="bar-cell">
+                <div class="bar-fill fill-orange bar-fill-end"></div>
+                <span class="bar-dot bar-dot-orange">1</span>
+              </div>
+              <!-- Apr 28–May 2: empty -->
+              <div class="bar-cell-empty"></div>
+              <!-- May 5–9: 1 item (final sign-off) -->
+              <div class="bar-cell">
+                <div class="bar-fill fill-orange bar-fill-only"></div>
+                <span class="bar-dot bar-dot-orange">1</span>
+              </div>
+              <!-- May 12–16, May 19–23, May 26–30: complete -->
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+            </div>
+            <!-- bullets -->
+            <div class="lane-bullets">
+              <div class="lane-bullet">Apr 7: IS orientation, dataset review &amp; FSM intro sessions (3)</div>
+              <div class="lane-bullet">Apr 14: Role-based training modules &amp; workflow walkthroughs (2)</div>
+              <div class="lane-bullet">May 5: Final IS sign-off — blocked by FSM row count (1, critical)</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ───────────────────────────────────────────
+             LANE 2: Data Mapping — red
+        ─────────────────────────────────────────── -->
+        <div class="swimlane">
+          <div class="lane-info">
+            <div class="lane-name">Data Mapping</div>
+            <div class="lane-badge badge-red">
+              <span class="badge-dot dot-red"></span>
+              Blocked
+            </div>
+            <div class="lane-count"><strong>4</strong> total items</div>
+            <div class="lane-desc">Ken not engaged. Work stalled for 8 days. Must resolve before Apr 14.</div>
+          </div>
+          <div class="lane-timeline">
+            <div class="lane-grid">
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col lane-grid-col-golive"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+            </div>
+            <div class="bar-row">
+              <!-- Apr 7–11: 2 items -->
+              <div class="bar-cell">
+                <div class="bar-fill fill-red bar-fill-start"></div>
+                <span class="bar-dot bar-dot-red">2</span>
+              </div>
+              <!-- Apr 14–18: 2 items -->
+              <div class="bar-cell">
+                <div class="bar-fill fill-red bar-fill-end"></div>
+                <span class="bar-dot bar-dot-red">2</span>
+              </div>
+              <!-- Apr 21–25 through May 26–30: empty -->
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+            </div>
+            <div class="lane-bullets">
+              <div class="lane-bullet">Apr 7: Field mapping review — awaiting Ken's engagement (2)</div>
+              <div class="lane-bullet">Apr 14: Legacy data clean-up &amp; migration validation run (2)</div>
+              <div class="lane-bullet">Blocker: Ken must be re-engaged before Apr 7 to avoid cascade delay</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ───────────────────────────────────────────
+             LANE 3: No-Case Process — orange
+        ─────────────────────────────────────────── -->
+        <div class="swimlane">
+          <div class="lane-info">
+            <div class="lane-name">No-Case Process</div>
+            <div class="lane-badge badge-orange">
+              <span class="badge-dot dot-orange"></span>
+              At Risk
+            </div>
+            <div class="lane-count"><strong>4</strong> total items</div>
+            <div class="lane-desc">Process doc not started. FSM meeting scheduled for this Friday.</div>
+          </div>
+          <div class="lane-timeline">
+            <div class="lane-grid">
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col lane-grid-col-golive"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+            </div>
+            <div class="bar-row">
+              <!-- Apr 7–11: 1 item -->
+              <div class="bar-cell">
+                <div class="bar-fill fill-orange bar-fill-start"></div>
+                <span class="bar-dot bar-dot-orange">1</span>
+              </div>
+              <!-- Apr 14–18: 2 items -->
+              <div class="bar-cell">
+                <div class="bar-fill fill-orange"></div>
+                <span class="bar-dot bar-dot-orange">2</span>
+              </div>
+              <!-- Apr 21–25: 1 item -->
+              <div class="bar-cell">
+                <div class="bar-fill fill-orange bar-fill-end"></div>
+                <span class="bar-dot bar-dot-orange">1</span>
+              </div>
+              <!-- Apr 28–May 2 through May 26–30: empty -->
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+            </div>
+            <div class="lane-bullets">
+              <div class="lane-bullet">Apr 7: FSM intake process discovery — doc not yet started (1)</div>
+              <div class="lane-bullet">Apr 14: Draft process doc &amp; FSM review + feedback round (2)</div>
+              <div class="lane-bullet">Apr 21: Sign-off &amp; lock no-case workflow with FSM (1)</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ───────────────────────────────────────────
+             LANE 4: Go-Live Prep — green
+        ─────────────────────────────────────────── -->
+        <div class="swimlane">
+          <div class="lane-info">
+            <div class="lane-name">Go-Live Prep</div>
+            <div class="lane-badge badge-green">
+              <span class="badge-dot dot-green"></span>
+              On Track
+            </div>
+            <div class="lane-count"><strong>8</strong> total items</div>
+            <div class="lane-desc">Timeline fully aligned. Cutover run-book &amp; UAT on schedule.</div>
+          </div>
+          <div class="lane-timeline">
+            <div class="lane-grid">
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col lane-grid-col-golive"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+            </div>
+            <div class="bar-row">
+              <!-- Apr 7–11: empty -->
+              <div class="bar-cell-empty"></div>
+              <!-- Apr 14–18: 1 item -->
+              <div class="bar-cell">
+                <div class="bar-fill fill-green bar-fill-start bar-fill-only" style="border-radius:6px;border-right:2px solid rgba(76,175,130,0.6);"></div>
+                <span class="bar-dot bar-dot-green">1</span>
+              </div>
+              <!-- Apr 21–25: 2 items -->
+              <div class="bar-cell">
+                <div class="bar-fill fill-green"></div>
+                <span class="bar-dot bar-dot-green">2</span>
+              </div>
+              <!-- Apr 28–May 2: 3 items -->
+              <div class="bar-cell">
+                <div class="bar-fill fill-green"></div>
+                <span class="bar-dot bar-dot-green">3</span>
+              </div>
+              <!-- May 5–9: 2 items -->
+              <div class="bar-cell">
+                <div class="bar-fill fill-green bar-fill-end"></div>
+                <span class="bar-dot bar-dot-green">2</span>
+              </div>
+              <!-- May 12–16: 1 item (post-launch stabilization) -->
+              <div class="bar-cell">
+                <div class="bar-fill fill-green bar-fill-only"></div>
+                <span class="bar-dot bar-dot-green">1</span>
+              </div>
+              <!-- May 19–23, May 26–30: empty -->
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+            </div>
+            <div class="lane-bullets">
+              <div class="lane-bullet">Apr 14: Cutover run-book draft &amp; IT environment checklist (1)</div>
+              <div class="lane-bullet">Apr 28–May 2: Parallel run, rollback plan, help-desk briefing (3)</div>
+              <div class="lane-bullet">May 5: Final readiness review &amp; war-room setup (2)</div>
+              <div class="lane-bullet">May 12: Go-live &mdash; May 16: post-launch stabilization sign-off (1)</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ───────────────────────────────────────────
+             LANE 5: QC / User Stories — green
+        ─────────────────────────────────────────── -->
+        <div class="swimlane">
+          <div class="lane-info">
+            <div class="lane-name">QC / User Stories</div>
+            <div class="lane-badge badge-green">
+              <span class="badge-dot dot-green"></span>
+              On Track
+            </div>
+            <div class="lane-count"><strong>2</strong> total items</div>
+            <div class="lane-desc">Renée deliverable due Apr 5. QC matrix setup underway.</div>
+          </div>
+          <div class="lane-timeline">
+            <div class="lane-grid">
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col lane-grid-col-golive"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+            </div>
+            <div class="bar-row">
+              <!-- Apr 7–11: 2 items -->
+              <div class="bar-cell">
+                <div class="bar-fill fill-green bar-fill-start bar-fill-end" style="border-radius:6px;border-right:2px solid rgba(76,175,130,0.6);"></div>
+                <span class="bar-dot bar-dot-green">2</span>
+              </div>
+              <!-- Apr 14 onward: empty -->
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+            </div>
+            <div class="lane-bullets">
+              <div class="lane-bullet">Apr 5: Renée user story deliverable (pre-week 1)</div>
+              <div class="lane-bullet">Apr 7–11: QC matrix setup &amp; story review sign-off (2)</div>
+              <div class="lane-bullet">Completes early — no further open items after Apr 11</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ───────────────────────────────────────────
+             LANE 6: Stakeholder Comms — orange
+        ─────────────────────────────────────────── -->
+        <div class="swimlane">
+          <div class="lane-info">
+            <div class="lane-name">Stakeholder Comms</div>
+            <div class="lane-badge badge-orange">
+              <span class="badge-dot dot-orange"></span>
+              At Risk
+            </div>
+            <div class="lane-count"><strong>3</strong> total items</div>
+            <div class="lane-desc">Decisions pending. Todd, Andrew &amp; FSM not yet communicated.</div>
+          </div>
+          <div class="lane-timeline">
+            <div class="lane-grid">
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col lane-grid-col-golive"></div>
+              <div class="lane-grid-col"></div>
+              <div class="lane-grid-col"></div>
+            </div>
+            <div class="bar-row">
+              <!-- Apr 7–11: empty -->
+              <div class="bar-cell-empty"></div>
+              <!-- Apr 14–18: empty -->
+              <div class="bar-cell-empty"></div>
+              <!-- Apr 21–25: 2 items -->
+              <div class="bar-cell">
+                <div class="bar-fill fill-orange bar-fill-start"></div>
+                <span class="bar-dot bar-dot-orange">2</span>
+              </div>
+              <!-- Apr 28–May 2: 1 item -->
+              <div class="bar-cell">
+                <div class="bar-fill fill-orange bar-fill-end"></div>
+                <span class="bar-dot bar-dot-orange">1</span>
+              </div>
+              <!-- May 5–9 through May 26–30: empty -->
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+              <div class="bar-cell-empty"></div>
+            </div>
+            <div class="lane-bullets">
+              <div class="lane-bullet">Apr 21: Todd &amp; Andrew briefing; FSM decision comms package (2)</div>
+              <div class="lane-bullet">Apr 28: End-user announcement; Bitty &amp; Nathan comms draft (1)</div>
+              <div class="lane-bullet">Pending: decisions on no-case process &amp; data migration approach</div>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /lanes-wrap -->
+    </div><!-- /timeline-container -->
+
+    <!-- Legend -->
+    <div class="legend">
+      <span class="legend-title">Status</span>
+      <div class="legend-item">
+        <span class="legend-bar" style="background:rgba(76,175,130,0.3);border:1px solid rgba(76,175,130,0.5);"></span>
+        On Track
+      </div>
+      <div class="legend-item">
+        <span class="legend-bar" style="background:rgba(230,169,58,0.28);border:1px solid rgba(230,169,58,0.5);"></span>
+        At Risk
+      </div>
+      <div class="legend-item">
+        <span class="legend-bar" style="background:rgba(224,92,92,0.28);border:1px solid rgba(224,92,92,0.5);"></span>
+        Blocked
+      </div>
+      <div style="width:1px;height:16px;background:var(--border);flex-shrink:0;"></div>
+      <div class="legend-item">
+        <span style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:rgba(76,175,130,0.25);color:var(--green);font-size:10px;font-weight:700;">3</span>
+        &nbsp;Item count per week
+      </div>
+      <div style="width:1px;height:16px;background:var(--border);flex-shrink:0;"></div>
+      <div class="legend-item">
+        <span style="display:inline-block;width:22px;height:8px;border-radius:4px;background:rgba(108,142,245,0.15);border:1px solid rgba(108,142,245,0.3);flex-shrink:0;"></span>
+        Go-live week
+      </div>
+    </div>
+
+  </div><!-- /content -->
+</div><!-- /layout -->
+</body>
+</html>

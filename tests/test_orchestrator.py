@@ -8,9 +8,6 @@ Tests for orchestrator.py pure functions:
   - _compute_overview_weeks
 """
 
-import sys, os
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-
 from datetime import datetime, timedelta, date
 from unittest.mock import patch
 

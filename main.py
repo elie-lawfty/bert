@@ -23,14 +23,18 @@ Routes:
 
 import logging
 import os
-from datetime import date, timedelta
+import sys
+from datetime import date, datetime, timedelta
 
+import anthropic as _anthropic
 from dotenv import load_dotenv
 import json as _json
 
 from flask import Flask, Response, jsonify, render_template, request, send_from_directory, stream_with_context
 
 load_dotenv()
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
 
 APP_NAME = os.getenv("VTPM_NAME", "Virtual TPM")
 
@@ -43,7 +47,9 @@ import scheduler
 import advisor
 
 _log_format = "%(asctime)s %(levelname)s %(name)s — %(message)s"
-_file_handler = logging.FileHandler("vtpm.log")
+_log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
+os.makedirs(_log_dir, exist_ok=True)
+_file_handler = logging.FileHandler(os.path.join(_log_dir, "vtpm.log"))
 _file_handler.setFormatter(logging.Formatter(_log_format))
 _console_handler = logging.StreamHandler()
 _console_handler.setFormatter(logging.Formatter(_log_format))
@@ -74,11 +80,28 @@ def favicon():
 # Brief endpoints
 # ---------------------------------------------------------------------------
 
-def _brief_response(brief, ts):
+def _brief_response(brief: dict, name: str):
     """Wrap a brief dict with its generation timestamp for the frontend."""
     result = dict(brief)
+    ts = orchestrator._brief_state[name]["ts"]
     result["_generated_at"] = ts.isoformat() if ts else None
     return jsonify(result)
+
+
+def _sse_response(event_generator, log_prefix: str) -> Response:
+    """Wrap an event generator in a streaming SSE Response."""
+    def generate():
+        try:
+            for event in event_generator:
+                yield f"data: {_json.dumps(event)}\n\n"
+        except Exception as exc:
+            logger.error("%s SSE failed: %s", log_prefix, exc)
+            yield f"data: {_json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
+    return Response(
+        stream_with_context(generate()),
+        mimetype="text/event-stream",
+        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"},
+    )
 
 
 @app.route("/api/morning")
@@ -88,7 +111,7 @@ def api_morning():
         brief = orchestrator.get_morning_brief(force=False)
         if brief is None:
             return jsonify({"status": "no_cache"})
-        return _brief_response(brief, orchestrator._morning_brief_timestamp)
+        return _brief_response(brief, "morning")
     except Exception as exc:
         logger.error("/api/morning failed: %s", exc)
         return jsonify({"error": str(exc)}), 500
@@ -101,7 +124,7 @@ def api_evening():
         brief = orchestrator.get_evening_brief(force=False)
         if brief is None:
             return jsonify({"status": "no_cache"})
-        return _brief_response(brief, orchestrator._evening_brief_timestamp)
+        return _brief_response(brief, "evening")
     except Exception as exc:
         logger.error("/api/evening failed: %s", exc)
         return jsonify({"error": str(exc)}), 500
@@ -112,7 +135,7 @@ def api_refresh_morning():
     """Force-regenerate the morning brief and return it."""
     try:
         brief = orchestrator.get_morning_brief(force=True)
-        return _brief_response(brief, orchestrator._morning_brief_timestamp)
+        return _brief_response(brief, "morning")
     except Exception as exc:
         logger.error("/api/refresh-morning failed: %s", exc)
         return jsonify({"error": str(exc)}), 500
@@ -123,7 +146,7 @@ def api_refresh_evening():
     """Force-regenerate the evening brief and return it."""
     try:
         brief = orchestrator.get_evening_brief(force=True)
-        return _brief_response(brief, orchestrator._evening_brief_timestamp)
+        return _brief_response(brief, "evening")
     except Exception as exc:
         logger.error("/api/refresh-evening failed: %s", exc)
         return jsonify({"error": str(exc)}), 500
@@ -136,7 +159,7 @@ def api_weekly():
         review = orchestrator.get_weekly_review(force=False)
         if review is None:
             return jsonify({"status": "no_cache"})
-        return _brief_response(review, orchestrator._weekly_review_timestamp)
+        return _brief_response(review, "weekly")
     except Exception as exc:
         logger.error("/api/weekly failed: %s", exc)
         return jsonify({"error": str(exc)}), 500
@@ -147,7 +170,7 @@ def api_refresh_weekly():
     """Force-regenerate the weekly review and return it."""
     try:
         review = orchestrator.get_weekly_review(force=True)
-        return _brief_response(review, orchestrator._weekly_review_timestamp)
+        return _brief_response(review, "weekly")
     except Exception as exc:
         logger.error("/api/refresh-weekly failed: %s", exc)
         return jsonify({"error": str(exc)}), 500
@@ -160,7 +183,7 @@ def api_overview():
         result = orchestrator.get_overview(force=False)
         if result is None:
             return jsonify({"status": "no_cache"})
-        return _brief_response(result, orchestrator._overview_timestamp)
+        return _brief_response(result, "overview")
     except Exception as exc:
         logger.error("/api/overview failed: %s", exc)
         return jsonify({"error": str(exc)}), 500
@@ -171,7 +194,7 @@ def api_refresh_overview():
     """Force-regenerate the roadmap overview and return it."""
     try:
         result = orchestrator.get_overview(force=True)
-        return _brief_response(result, orchestrator._overview_timestamp)
+        return _brief_response(result, "overview")
     except Exception as exc:
         logger.error("/api/refresh-overview failed: %s", exc)
         return jsonify({"error": str(exc)}), 500
@@ -208,18 +231,9 @@ def api_process():
     if not content.strip():
         return jsonify({"error": "content is required"}), 400
 
-    def generate():
-        try:
-            for event in orchestrator.stream_input(content, input_type, extra_context, history):
-                yield f"data: {_json.dumps(event)}\n\n"
-        except Exception as exc:
-            logger.error("/api/process SSE failed: %s", exc)
-            yield f"data: {_json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
-
-    return Response(
-        stream_with_context(generate()),
-        mimetype="text/event-stream",
-        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"},
+    return _sse_response(
+        orchestrator.stream_input(content, input_type, extra_context, history),
+        "/api/process",
     )
 
 
@@ -369,15 +383,12 @@ def api_decision_context(decision_id: str):
     try:
         decision = notion_client.get_decision(decision_id)
         context_page = notion_client.get_context_page()
-        import json as _json
-        from datetime import datetime as _dt
         prompt_text = prompts.DECISION_CONTEXT.format(
             SYSTEM_BASE=prompts.SYSTEM_BASE,
-            date=_dt.now().strftime("%Y-%m-%d"),
+            date=datetime.now().strftime("%Y-%m-%d"),
             context_page=context_page,
             decision=_json.dumps(decision, indent=2, default=str),
         )
-        import anthropic as _anthropic
         client = _anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
         response = client.messages.create(
             model="claude-opus-4-6",
@@ -572,18 +583,9 @@ def api_advisor_message():
     if not message:
         return jsonify({"error": "message is required"}), 400
 
-    def generate():
-        try:
-            for event in advisor.stream_message(session_id, message):
-                yield f"data: {_json.dumps(event)}\n\n"
-        except Exception as exc:
-            logger.error("/api/advisor/message SSE failed: %s", exc)
-            yield f"data: {_json.dumps({'type': 'error', 'error': str(exc)})}\n\n"
-
-    return Response(
-        stream_with_context(generate()),
-        mimetype="text/event-stream",
-        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"},
+    return _sse_response(
+        advisor.stream_message(session_id, message),
+        "/api/advisor/message",
     )
 
 

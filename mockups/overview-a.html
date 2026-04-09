@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<!--
+  Overview A — Grid Matrix
+  Roadmap overview: rows = scope buckets, columns = weeks.
+  SF Migration project, go-live May 12, 2026.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Roadmap Overview — Grid Matrix</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface-raised: #222636;
+    --border: #2e3347;
+    --text: #e8eaf0;
+    --text-muted: #7b82a0;
+    --accent: #6c8ef5;
+    --green: #4caf82;
+    --yellow: #e6c44a;
+    --red: #e05c5c;
+    --warning: #e6a93a;
+    --radius: 8px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  /* ── Layout ── */
+  .layout { display: flex; min-height: 100vh; }
+
+  .sidebar {
+    width: 200px;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 16px 0;
+    flex-shrink: 0;
+  }
+  .sidebar-logo {
+    padding: 8px 16px 16px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 8px;
+  }
+  .sidebar-label {
+    padding: 4px 16px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-top: 12px;
+  }
+  .sidebar-item {
+    padding: 7px 16px;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .sidebar-item.active {
+    color: var(--text);
+    background: var(--surface-raised);
+    border-right: 2px solid var(--accent);
+  }
+
+  .content { flex: 1; padding: 28px 32px; overflow-x: auto; }
+
+  /* ── Page header ── */
+  .page-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    margin-bottom: 24px;
+    gap: 16px;
+  }
+  .page-title { font-size: 17px; font-weight: 700; }
+  .page-sub { font-size: 12px; color: var(--text-muted); margin-top: 3px; }
+  .golivepill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(108,142,245,0.14);
+    border: 1px solid rgba(108,142,245,0.35);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 12px;
+    border-radius: 20px;
+    white-space: nowrap;
+  }
+  .golivepill-dot {
+    width: 6px; height: 6px;
+    background: var(--accent);
+    border-radius: 50%;
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+
+  /* ── Grid table ── */
+  .grid-wrap {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: var(--surface);
+  }
+
+  .grid-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+
+  /* Column widths */
+  .col-bucket { width: 188px; }
+  .col-week   { /* auto distributes evenly */ }
+
+  /* ── Header row ── */
+  .grid-table thead tr {
+    background: var(--surface-raised);
+    border-bottom: 1px solid var(--border);
+  }
+  .grid-table th {
+    padding: 10px 14px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text-muted);
+    text-align: left;
+    border-right: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .grid-table th:last-child { border-right: none; }
+  .th-bucket { text-align: left; }
+  .th-week { text-align: center; }
+  .th-golive {
+    color: var(--accent) !important;
+    background: rgba(108,142,245,0.08);
+  }
+
+  /* ── Body rows ── */
+  .grid-table tbody tr {
+    border-bottom: 1px solid var(--border);
+  }
+  .grid-table tbody tr:last-child { border-bottom: none; }
+
+  /* Bucket label cell */
+  .cell-bucket {
+    padding: 10px 14px;
+    border-right: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  .bucket-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bucket-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    padding: 2px 7px;
+    border-radius: 4px;
+    margin-top: 4px;
+    white-space: nowrap;
+  }
+  .bucket-badge-dot {
+    width: 5px; height: 5px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  /* Status color classes — applied to bucket badge */
+  .status-green  { color: var(--green);   background: rgba(76,175,130,0.12);  border: 1px solid rgba(76,175,130,0.3); }
+  .status-orange { color: var(--warning); background: rgba(230,169,58,0.12);  border: 1px solid rgba(230,169,58,0.3); }
+  .status-red    { color: var(--red);     background: rgba(224,92,92,0.15);   border: 1px solid rgba(224,92,92,0.35); }
+
+  .dot-green  { background: var(--green); }
+  .dot-orange { background: var(--warning); }
+  .dot-red    { background: var(--red); }
+
+  /* Week data cells */
+  .cell-week {
+    padding: 8px 12px;
+    text-align: center;
+    vertical-align: middle;
+    border-right: 1px solid var(--border);
+    min-width: 120px;
+    height: 76px;
+    position: relative;
+  }
+  .cell-week:last-child { border-right: none; }
+
+  /* Cell background tints per row status */
+  .row-green  .cell-week.has-items { background: rgba(76,175,130,0.07); }
+  .row-orange .cell-week.has-items { background: rgba(230,169,58,0.07); }
+  .row-red    .cell-week.has-items { background: rgba(224,92,92,0.08); }
+
+  .cell-week.empty { background: transparent; }
+
+  .cell-count {
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+  .row-green  .cell-count { color: var(--green); }
+  .row-orange .cell-count { color: var(--warning); }
+  .row-red    .cell-count { color: var(--red); }
+
+  .cell-desc {
+    font-size: 10.5px;
+    color: var(--text-muted);
+    line-height: 1.35;
+    max-width: 120px;
+    margin: 0 auto;
+  }
+
+  .cell-empty-dash {
+    font-size: 18px;
+    color: #2e3347;
+    font-weight: 300;
+  }
+
+  /* ── Go-live cell ── */
+  .cell-golive {
+    background: rgba(108,142,245,0.1) !important;
+    border-left: 2px solid rgba(108,142,245,0.4) !important;
+    text-align: center;
+    vertical-align: middle;
+    padding: 8px 10px;
+  }
+  .golive-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--accent);
+    margin-bottom: 4px;
+  }
+  .golive-milestone {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    background: var(--accent);
+    border-radius: 50%;
+    margin: 4px auto;
+  }
+  .golive-milestone svg { display: block; }
+  .golive-date {
+    font-size: 11px;
+    color: rgba(108,142,245,0.75);
+    margin-top: 2px;
+  }
+
+  /* IS Training row go-live cell — show final sign-off */
+  .cell-golive-bucket {
+    background: rgba(108,142,245,0.06) !important;
+    text-align: center;
+    vertical-align: middle;
+    padding: 8px 10px;
+    border-right: none;
+  }
+
+  /* ── Legend ── */
+  .legend {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    margin-top: 20px;
+    padding: 10px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    width: fit-content;
+  }
+  .legend-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text-muted);
+    margin-right: 4px;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .legend-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  /* ── Progress bar in header area ── */
+  .meta-bar {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 20px;
+    padding: 10px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .meta-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .meta-label {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text-muted);
+  }
+  .meta-value {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .meta-sep {
+    width: 1px;
+    height: 28px;
+    background: var(--border);
+    flex-shrink: 0;
+  }
+  .progress-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .progress-header {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+  .progress-track {
+    height: 5px;
+    background: var(--border);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--green) 0%, var(--accent) 100%);
+    border-radius: 3px;
+    width: 37%;
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <div class="sidebar-logo">SF Migration</div>
+    <div class="sidebar-label">Daily</div>
+    <div class="sidebar-item">Morning brief</div>
+    <div class="sidebar-item">Brain dump</div>
+    <div class="sidebar-label">Project</div>
+    <div class="sidebar-item active">Roadmap</div>
+    <div class="sidebar-item">Open items</div>
+    <div class="sidebar-item">Decisions</div>
+    <div class="sidebar-item">Stakeholders</div>
+    <div class="sidebar-label">Settings</div>
+    <div class="sidebar-item">Preferences</div>
+  </div>
+
+  <!-- Main content -->
+  <div class="content">
+
+    <!-- Page header -->
+    <div class="page-header">
+      <div>
+        <div class="page-title">Roadmap Overview</div>
+        <div class="page-sub">SF Migration &mdash; Salesforce Healthcare/Social Services &middot; As of Apr 3, 2026</div>
+      </div>
+      <div class="golivepill">
+        <span class="golivepill-dot"></span>
+        Go-live May 12 &mdash; 39 days
+      </div>
+    </div>
+
+    <!-- Meta / progress bar -->
+    <div class="meta-bar">
+      <div class="meta-item">
+        <span class="meta-label">PM</span>
+        <span class="meta-value">Elie</span>
+      </div>
+      <div class="meta-sep"></div>
+      <div class="meta-item">
+        <span class="meta-label">Exec</span>
+        <span class="meta-value">Todd</span>
+      </div>
+      <div class="meta-sep"></div>
+      <div class="meta-item">
+        <span class="meta-label">BA</span>
+        <span class="meta-value">Andrew</span>
+      </div>
+      <div class="meta-sep"></div>
+      <div class="meta-item">
+        <span class="meta-label">Data</span>
+        <span class="meta-value">Ken</span>
+      </div>
+      <div class="meta-sep"></div>
+      <div class="meta-item">
+        <span class="meta-label">Field</span>
+        <span class="meta-value">FSM</span>
+      </div>
+      <div class="meta-sep"></div>
+      <div class="meta-item">
+        <span class="meta-label">Comms</span>
+        <span class="meta-value">Bitty &amp; Nathan</span>
+      </div>
+      <div class="meta-sep"></div>
+      <div class="progress-wrap">
+        <div class="progress-header">
+          <span>Overall progress</span>
+          <span>37% &mdash; 6 wks to go-live</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Grid table -->
+    <div class="grid-wrap">
+      <table class="grid-table">
+        <colgroup>
+          <col class="col-bucket">
+          <col class="col-week">
+          <col class="col-week">
+          <col class="col-week">
+          <col class="col-week">
+          <col class="col-week">
+          <col class="col-week">
+        </colgroup>
+        <thead>
+          <tr>
+            <th class="th-bucket">Scope Bucket</th>
+            <th class="th-week">Apr 7–11</th>
+            <th class="th-week">Apr 14–18</th>
+            <th class="th-week">Apr 21–25</th>
+            <th class="th-week">Apr 28–May 2</th>
+            <th class="th-week">May 5–9</th>
+            <th class="th-week th-golive">May 12 &mdash; Go-Live</th>
+          </tr>
+        </thead>
+        <tbody>
+
+          <!-- Row 1: IS Training — orange -->
+          <tr class="row-orange">
+            <td class="cell-bucket">
+              <div class="bucket-name">IS Training</div>
+              <div class="bucket-badge status-orange">
+                <span class="bucket-badge-dot dot-orange"></span>
+                At Risk
+              </div>
+            </td>
+            <td class="cell-week has-items">
+              <div class="cell-count">3</div>
+              <div class="cell-desc">IS orientation, dataset review, FSM intro sessions</div>
+            </td>
+            <td class="cell-week has-items">
+              <div class="cell-count">2</div>
+              <div class="cell-desc">Role-based training modules, workflow walkthroughs</div>
+            </td>
+            <td class="cell-week has-items">
+              <div class="cell-count">1</div>
+              <div class="cell-desc">Remediation &amp; sign-off checkpoint</div>
+            </td>
+            <td class="cell-week empty">
+              <div class="cell-empty-dash">&mdash;</div>
+            </td>
+            <td class="cell-week has-items">
+              <div class="cell-count">1</div>
+              <div class="cell-desc">Final IS sign-off (pending FSM row count approval)</div>
+            </td>
+            <td class="cell-golive-bucket">
+              <div class="golive-date" style="font-size:10px;color:var(--accent);">&#x2713; Done</div>
+            </td>
+          </tr>
+
+          <!-- Row 2: Data Mapping — red -->
+          <tr class="row-red">
+            <td class="cell-bucket">
+              <div class="bucket-name">Data Mapping</div>
+              <div class="bucket-badge status-red">
+                <span class="bucket-badge-dot dot-red"></span>
+                Blocked
+              </div>
+            </td>
+            <td class="cell-week has-items">
+              <div class="cell-count">2</div>
+              <div class="cell-desc">Field mapping review; awaiting Ken engagement</div>
+            </td>
+            <td class="cell-week has-items">
+              <div class="cell-count">2</div>
+              <div class="cell-desc">Legacy data clean-up, migration validation run</div>
+            </td>
+            <td class="cell-week empty">
+              <div class="cell-empty-dash">&mdash;</div>
+            </td>
+            <td class="cell-week empty">
+              <div class="cell-empty-dash">&mdash;</div>
+            </td>
+            <td class="cell-week empty">
+              <div class="cell-empty-dash">&mdash;</div>
+            </td>
+            <td class="cell-golive-bucket">
+              <div class="golive-date" style="font-size:10px;color:var(--accent);">&#x2713; Done</div>
+            </td>
+          </tr>
+
+          <!-- Row 3: No-Case Process — orange -->
+          <tr class="row-orange">
+            <td class="cell-bucket">
+              <div class="bucket-name">No-Case Process</div>
+              <div class="bucket-badge status-orange">
+                <span class="bucket-badge-dot dot-orange"></span>
+                At Risk
+              </div>
+            </td>
+            <td class="cell-week has-items">
+              <div class="cell-count">1</div>
+              <div class="cell-desc">FSM intake process discovery (doc not started)</div>
+            </td>
+            <td class="cell-week has-items">
+              <div class="cell-count">2</div>
+              <div class="cell-desc">Draft process doc; FSM review &amp; feedback round</div>
+            </td>
+            <td class="cell-week has-items">
+              <div class="cell-count">1</div>
+              <div class="cell-desc">Sign-off &amp; lock no-case workflow</div>
+            </td>
+            <td class="cell-week empty">
+              <div class="cell-empty-dash">&mdash;</div>
+            </td>
+            <td class="cell-week empty">
+              <div class="cell-empty-dash">&mdash;</div>
+            </td>
+            <td class="cell-golive-bucket">
+              <div class="golive-date" style="font-size:10px;color:var(--accent);">&#x2713; Done</div>
+            </td>
+          </tr>
+
+          <!-- Row 4: Go-Live Prep — green -->
+          <tr class="row-green">
+            <td class="cell-bucket">
+              <div class="bucket-name">Go-Live Prep</div>
+              <div class="bucket-badge status-green">
+                <span class="bucket-badge-dot dot-green"></span>
+                On Track
+              </div>
+            </td>
+            <td class="cell-week empty">
+              <div class="cell-empty-dash">&mdash;</div>
+            </td>
+            <td class="cell-week has-items">
+              <div class="cell-count">1</div>
+              <div class="cell-desc">Cutover run-book draft; IT environment checklist</div>
+            </td>
+            <td class="cell-week has-items">
+              <div class="cell-count">2</div>
+              <div class="cell-desc">UAT sign-off; production config freeze</div>
+            </td>
+            <td class="cell-week has-items">
+              <div class="cell-count">3</div>
+              <div class="cell-desc">Parallel run, rollback plan finalized, help-desk brief</div>
+            </td>
+            <td class="cell-week has-items">
+              <div class="cell-count">2</div>
+              <div class="cell-desc">Final readiness review; war-room setup</div>
+            </td>
+            <td class="cell-golive">
+              <div class="golive-label">Go-Live</div>
+              <div style="display:flex;justify-content:center;">
+                <div class="golive-milestone">
+                  <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                    <path d="M2.5 7.5L5.5 10.5L11.5 3.5" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+              </div>
+              <div class="golive-date">May 12</div>
+            </td>
+          </tr>
+
+          <!-- Row 5: QC / User Stories — green -->
+          <tr class="row-green">
+            <td class="cell-bucket">
+              <div class="bucket-name">QC / User Stories</div>
+              <div class="bucket-badge status-green">
+                <span class="bucket-badge-dot dot-green"></span>
+                On Track
+              </div>
+            </td>
+            <td class="cell-week has-items">
+              <div class="cell-count">2</div>
+              <div class="cell-desc">Renée stories due Apr 5; QC matrix setup</div>
+            </td>
+            <td class="cell-week empty">
+              <div class="cell-empty-dash">&mdash;</div>
+            </td>
+            <td class="cell-week empty">
+              <div class="cell-empty-dash">&mdash;</div>
+            </td>
+            <td class="cell-week empty">
+              <div class="cell-empty-dash">&mdash;</div>
+            </td>
+            <td class="cell-week empty">
+              <div class="cell-empty-dash">&mdash;</div>
+            </td>
+            <td class="cell-golive-bucket">
+              <div class="golive-date" style="font-size:10px;color:var(--accent);">&#x2713; Done</div>
+            </td>
+          </tr>
+
+          <!-- Row 6: Stakeholder Comms — orange -->
+          <tr class="row-orange">
+            <td class="cell-bucket">
+              <div class="bucket-name">Stakeholder Comms</div>
+              <div class="bucket-badge status-orange">
+                <span class="bucket-badge-dot dot-orange"></span>
+                At Risk
+              </div>
+            </td>
+            <td class="cell-week empty">
+              <div class="cell-empty-dash">&mdash;</div>
+            </td>
+            <td class="cell-week empty">
+              <div class="cell-empty-dash">&mdash;</div>
+            </td>
+            <td class="cell-week has-items">
+              <div class="cell-count">2</div>
+              <div class="cell-desc">Todd &amp; Andrew briefing; FSM decision comms</div>
+            </td>
+            <td class="cell-week has-items">
+              <div class="cell-count">1</div>
+              <div class="cell-desc">End-user announcement; Bitty &amp; Nathan comms draft</div>
+            </td>
+            <td class="cell-week empty">
+              <div class="cell-empty-dash">&mdash;</div>
+            </td>
+            <td class="cell-golive-bucket">
+              <div class="golive-date" style="font-size:10px;color:var(--accent);">&#x2713; Done</div>
+            </td>
+          </tr>
+
+        </tbody>
+      </table>
+    </div><!-- /grid-wrap -->
+
+    <!-- Legend -->
+    <div class="legend">
+      <span class="legend-title">Status</span>
+      <div class="legend-item">
+        <span class="legend-dot" style="background:var(--green);"></span>
+        On Track
+      </div>
+      <div class="legend-item">
+        <span class="legend-dot" style="background:var(--warning);"></span>
+        At Risk
+      </div>
+      <div class="legend-item">
+        <span class="legend-dot" style="background:var(--red);"></span>
+        Blocked / Critical
+      </div>
+      <div style="width:1px;height:16px;background:var(--border);flex-shrink:0;"></div>
+      <div class="legend-item" style="gap:8px;">
+        <span style="font-size:10px;background:rgba(108,142,245,0.14);color:var(--accent);border:1px solid rgba(108,142,245,0.35);padding:1px 7px;border-radius:4px;font-weight:700;">MAY 12</span>
+        Go-live milestone
+      </div>
+      <div style="width:1px;height:16px;background:var(--border);flex-shrink:0;"></div>
+      <div class="legend-item">
+        <span style="font-size:11px;color:var(--text-muted);">Numbers = open items in that week</span>
+      </div>
+    </div>
+
+  </div><!-- /content -->
+</div><!-- /layout -->
+</body>
+</html>
