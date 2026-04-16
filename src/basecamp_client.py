@@ -5,7 +5,7 @@ This account uses Basecamp Classic (product=bcx), not Basecamp 3.
 API reference: https://github.com/basecamp/bcx-api
 
 Base URL:  https://basecamp.com/{account_id}/api/v1
-Auth:      OAuth2 Bearer token
+Auth:      OAuth2 Bearer token (auto-refreshed on 401 via refresh token)
 Key paths:
   GET /people/me.json                                      → current user
   GET /projects.json                                       → all projects
@@ -16,10 +16,15 @@ Fetches to-do items assigned to the authenticated user across all projects,
 filtered to items due within 14 days (or with no due date).
 
 Rate limits: 50 requests / 10 seconds.
+
+Required env vars for token refresh:
+  BASECAMP_REFRESH_TOKEN, BASECAMP_CLIENT_ID, BASECAMP_CLIENT_SECRET,
+  BASECAMP_REDIRECT_URI
 """
 
 import os
 import logging
+import threading
 import time
 from datetime import date, timedelta
 
@@ -28,6 +33,11 @@ import requests
 logger = logging.getLogger(__name__)
 
 BCX_API_BASE = "https://basecamp.com"
+_TOKEN_REFRESH_URL = "https://launchpad.37signals.com/authorization/token"
+
+# In-memory token cache — populated from env on first use, updated after refresh
+_access_token: str | None = None
+_token_lock = threading.Lock()
 
 # ---------------------------------------------------------------------------
 # Rate limiting (50 req / 10 sec)
@@ -58,9 +68,17 @@ def _rate_limit() -> None:
 # Internal HTTP helpers
 # ---------------------------------------------------------------------------
 
+def _get_access_token() -> str:
+    """Return the current access token, loading from env on first call."""
+    global _access_token
+    if _access_token is None:
+        _access_token = os.getenv("BASECAMP_ACCESS_TOKEN", "")
+    return _access_token
+
+
 def _headers() -> dict:
     return {
-        "Authorization": f"Bearer {os.getenv('BASECAMP_ACCESS_TOKEN')}",
+        "Authorization": f"Bearer {_get_access_token()}",
         "User-Agent": os.getenv("BASECAMP_USER_AGENT", "VirtualTPM"),
         "Content-Type": "application/json",
         "Accept": "application/json",
@@ -72,20 +90,105 @@ def _base() -> str:
     return f"{BCX_API_BASE}/{account_id}/api/v1"
 
 
+def _refresh_access_token() -> bool:
+    """
+    Exchange the refresh token for a new access + refresh token pair.
+
+    Updates the in-memory token and writes both tokens back to .env so
+    they survive a server restart. Returns True on success, False on failure.
+    """
+    global _access_token
+
+    with _token_lock:
+        refresh_token = os.getenv("BASECAMP_REFRESH_TOKEN")
+        client_id = os.getenv("BASECAMP_CLIENT_ID")
+        client_secret = os.getenv("BASECAMP_CLIENT_SECRET")
+        redirect_uri = os.getenv("BASECAMP_REDIRECT_URI")
+
+        if not all([refresh_token, client_id, client_secret, redirect_uri]):
+            logger.error(
+                "Basecamp token refresh failed: missing one or more of "
+                "BASECAMP_REFRESH_TOKEN, BASECAMP_CLIENT_ID, "
+                "BASECAMP_CLIENT_SECRET, BASECAMP_REDIRECT_URI"
+            )
+            return False
+
+        try:
+            r = requests.post(_TOKEN_REFRESH_URL, params={
+                "type": "refresh",
+                "refresh_token": refresh_token,
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "redirect_uri": redirect_uri,
+            })
+            r.raise_for_status()
+            data = r.json()
+        except Exception as exc:
+            logger.error("Basecamp token refresh request failed: %s", exc)
+            return False
+
+        new_access = data.get("access_token")
+        new_refresh = data.get("refresh_token")
+
+        if not new_access:
+            logger.error("Basecamp token refresh returned no access_token: %s", data)
+            return False
+
+        _access_token = new_access
+        os.environ["BASECAMP_ACCESS_TOKEN"] = new_access
+        if new_refresh:
+            os.environ["BASECAMP_REFRESH_TOKEN"] = new_refresh
+
+        _write_tokens_to_env(new_access, new_refresh)
+        logger.info("Basecamp access token refreshed successfully.")
+        return True
+
+
+def _write_tokens_to_env(access_token: str, refresh_token: str | None) -> None:
+    """Write updated tokens back to .env so they survive a server restart."""
+    env_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+    if not os.path.exists(env_path):
+        logger.warning("Basecamp: .env not found at %s — tokens not persisted to disk", env_path)
+        return
+    try:
+        with open(env_path) as f:
+            lines = f.readlines()
+        updated = []
+        for line in lines:
+            if line.startswith("BASECAMP_ACCESS_TOKEN="):
+                updated.append(f"BASECAMP_ACCESS_TOKEN={access_token}\n")
+            elif refresh_token and line.startswith("BASECAMP_REFRESH_TOKEN="):
+                updated.append(f"BASECAMP_REFRESH_TOKEN={refresh_token}\n")
+            else:
+                updated.append(line)
+        with open(env_path, "w") as f:
+            f.writelines(updated)
+    except Exception as exc:
+        logger.warning("Basecamp: could not write tokens to .env: %s", exc)
+
+
 def _get(url: str) -> dict | list:
+    """GET url, retrying once after a token refresh on 401."""
     _rate_limit()
     r = requests.get(url, headers=_headers())
+    if r.status_code == 401 and _refresh_access_token():
+        _rate_limit()
+        r = requests.get(url, headers=_headers())
     r.raise_for_status()
     return r.json()
 
 
 def _get_paginated(url: str) -> list:
-    """GET with Link-header pagination."""
+    """GET with Link-header pagination, retrying once after a token refresh on 401."""
     results = []
     next_url: str | None = url
+    refreshed = False
     while next_url:
         _rate_limit()
         r = requests.get(next_url, headers=_headers())
+        if r.status_code == 401 and not refreshed and _refresh_access_token():
+            refreshed = True
+            continue  # retry same url with new token
         r.raise_for_status()
         data = r.json()
         if isinstance(data, list):
